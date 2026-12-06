@@ -316,6 +316,20 @@ export class PopupManager {
     this._shadowM = m; this._shadowQ = q; this._shadowS = s;
   }
   update(px, pz, dt, now, t) {
+    // 调试门：debugFolds 样件阵列验收时隐藏全部立绘与接触影（正常玩法恒为 false，零成本）
+    if (this.debugHide) {
+      if (this._shadowInst) {
+        const Z = new THREE.Vector3(0, 0, 0);
+        for (const it of this.items) {
+          it.hinge.group.visible = false;
+          this._shadowM.compose(Z, this._shadowQ, Z);
+          this._shadowInst.setMatrixAt(it.hinge.shadowIndex, this._shadowM);
+        }
+        this._shadowInst.instanceMatrix.needsUpdate = true;
+      }
+      this.activeCount = 0;
+      return;
+    }
     const pcx = Math.floor((wrap(px) + WORLD_B) / CELL) % CELLS;
     const pcz = Math.floor((wrap(pz) + WORLD_B) / CELL) % CELLS;
     const near = new Set();

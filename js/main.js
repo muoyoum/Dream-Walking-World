@@ -10,6 +10,7 @@ import { buildFx } from './fx.js';
 import { buildPlane } from './plane.js';
 import { buildInteract } from './interact.js';
 import { buildAudio } from './audio.js';
+import { FOLD_SAMPLERS, foldGeoCount } from './folds.js';
 import { clamp, wrap, wrapDelta } from './rng.js';
 
 const app = document.getElementById('app');
@@ -244,4 +245,27 @@ window.__papercraft = {
       region: regionAt(plane.state.pos.x, plane.state.pos.z),
     };
   },
+  // 折叠样件阵列（cdp-fold 验收）：摆在人类城邦压平区，直接入场景不走铰链
+  debugFolds() {
+    if (this._foldGroup) scene.remove(this._foldGroup);
+    world.mgr.debugHide = true;
+    const grp = new THREE.Group();
+    grp.name = 'debug-folds';
+    const COLS = 6, SP = 15;
+    FOLD_SAMPLERS.forEach(([name, build], i) => {
+      const col = i % COLS, row = Math.floor(i / COLS);
+      const root = build();
+      root.name = 'fold-' + name;
+      root.position.set((col - (COLS - 1) / 2) * SP, heightAt(0, 0) + 0.07, (row - 0.5) * SP * 1.4);
+      grp.add(root);
+    });
+    scene.add(grp);
+    this._foldGroup = grp;
+    return { count: FOLD_SAMPLERS.length, geoCount: foldGeoCount() };
+  },
+  clearFolds() {
+    if (this._foldGroup) { scene.remove(this._foldGroup); this._foldGroup = null; }
+    world.mgr.debugHide = false;
+  },
+  foldGeoCount,
 };
