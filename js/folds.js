@@ -286,6 +286,77 @@ export function foldPuppet(conf = {}) {
   return g; // 6-7 mesh
 }
 
+// ---------------- 城堡（主楼 + 双门楼 + 一条 U 形雉堞幕墙，7 mesh；底座 y=0） ----------------
+// 沿折线挤出带雉堞（垛口）的幕墙，整条折线合并成一个非索引几何、一个缓存条目
+function crenelWallPolyline(points, thick, h, mH) {
+  const key = `cw${points.map(p => p.map(v => q2(v)).join(',')).join(';')}|${q2(thick)},${q1(h)},${q1(mH)}`;
+  return makeGeo(key, () => {
+    const tris = [];
+    for (let s = 0; s < points.length - 1; s++) {
+      const [ax, az] = points[s], [bx, bz] = points[s + 1];
+      const dx = bx - ax, dz = bz - az;
+      const len = Math.hypot(dx, dz) || 1;
+      const tx = dx / len, tz = dz / len;
+      const nx = -tz, nz = tx;
+      const nMer = Math.max(2, Math.round(len / 6));
+      const mw = len / (nMer * 2.4); // 垛口宽
+      // 截面轮廓（s, y）：逆时针，底左→底右→顶部垛口右→左
+      const poly = [[0, 0], [len, 0]];
+      for (let i = nMer - 1; i >= 0; i--) {
+        const xc = len * (i + 0.5) / nMer;
+        poly.push([xc + mw / 2, h], [xc + mw / 2, h + mH], [xc - mw / 2, h + mH], [xc - mw / 2, h]);
+      }
+      poly.push([0, h]);
+      const V = (sxy, side) => [
+        ax + tx * sxy[0] + nx * thick / 2 * side,
+        sxy[1],
+        az + tz * sxy[0] + nz * thick / 2 * side,
+      ];
+      // 两侧立面（+side / -side），扇形三角化
+      for (const side of [1, -1]) {
+        const p0 = V(poly[0], side);
+        for (let i = 1; i < poly.length - 1; i++) {
+          const a = V(poly[i], side), b = V(poly[i + 1], side);
+          if (side === 1) tris.push([...p0, ...a, ...b]);
+          else tris.push([...p0, ...b, ...a]);
+        }
+      }
+      // 顶/底面与厚度侧封：轮廓每条边一对三角形，绕序按边方向自适应（底面向下、垛口顶面向上）
+      for (let i = 0; i < poly.length; i++) {
+        const j = (i + 1) % poly.length;
+        tris.push([...V(poly[i], 1), ...V(poly[i], -1), ...V(poly[j], -1)]);
+        tris.push([...V(poly[i], 1), ...V(poly[j], -1), ...V(poly[j], 1)]);
+      }
+    }
+    return facetGeo(tris);
+  });
+}
+
+export function foldCastle() {
+  const g = group();
+  const stone = '#b3a78f', stone2 = '#a89c85', roof = '#9a4a36';
+  // U 形幕墙：门楼双塔之间开口（+Z），两侧墙回抱主楼
+  const wall = fm(crenelWallPolyline([[-7.2, 6.2], [-7.2, -5], [7.2, -5], [7.2, 6.2]], 0.9, 5.2, 1.1), stone);
+  g.add(wall);
+  // 主楼（后院居中）+ 红锥顶
+  const keep = fm(taperedBox(6.4, 6.4, 5.2, 5.2, 12), stone);
+  keep.position.set(0, 0, -5);
+  g.add(keep);
+  const keepRoof = fm(pyramidFold(7.2, 7.2, 3.6), roof);
+  keepRoof.position.set(0, 12, -5);
+  g.add(keepRoof);
+  // 门楼双塔 + 锥顶
+  for (const sx of [-7.2, 7.2]) {
+    const tw = fm(taperedBox(3.6, 3.6, 3.0, 3.0, 8.6), stone2);
+    tw.position.set(sx, 0, 6.2);
+    g.add(tw);
+    const tr = fm(pyramidFold(4.4, 4.4, 2.8), roof);
+    tr.position.set(sx, 8.6, 6.2);
+    g.add(tr);
+  }
+  return g; // 7 mesh
+}
+
 // ---------------- 相连山脊（一条链一几何一绘制；截面跨折线关节连续，关节处自然折出棱面） ----------------
 export function mountainRange(polyline, { width = 24, height = 18, peaks = 5 } = {}) {
   const pts = polyline;
@@ -323,4 +394,5 @@ export const FOLD_SAMPLERS = [
   ['barrel', foldBarrel], ['cart', foldCart], ['hut', foldHut], ['lighthouse', foldLighthouse],
   ['puppet', () => foldPuppet({ robe: '#7d8453', robe2: '#66703f', skin: '#e8c39a', hair: '#7a5230', phase: 0 })],
   ['puppet-hat', () => foldPuppet({ robe: '#6b7a96', robe2: '#566478', skin: '#e8c39a', hat: '#5a4030', phase: 1.4 })],
+  ['castle', foldCastle],
 ];
