@@ -1,6 +1,7 @@
 // 复古双翼纸飞机：红机身奶油机翼 + 街机飞行物理
 import * as THREE from '../vendor/three.module.js';
 import { GRADIENT_MAP, toon, printTexture, makeCanvas } from './paper.js';
+import { heightAt } from './terrain.js';
 import { clamp, wrap } from './rng.js';
 
 function wingTexture() {
@@ -147,7 +148,8 @@ export function buildPlane() {
       s.pos.x += fwd.x * Math.cos(s.pitch) * s.speed * dt;
       s.pos.z += fwd.z * Math.cos(s.pitch) * s.speed * dt;
       s.pos.y += climb * s.speed * dt;
-      s.pos.y = clamp(s.pos.y, 8, 96);
+      // 动态地板：贴地形/海床高度，留 5.5 净空避免撞丘；天花板 96 不变
+      s.pos.y = clamp(s.pos.y, heightAt(s.pos.x, s.pos.z) + 5.5, 96);
 
       // 环形世界包裹
       s.pos.x = wrap(s.pos.x);

@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { buildRig } from './rig.js';
 import { buildGroundTexture, REGION_DEFS, islands, regionAt } from './ground.js';
 import { buildTerrain, heightAt } from './terrain.js';
+import { setGroundHeightFn } from './paper.js';
 import { buildRegions } from './regions.js';
 import { buildFx } from './fx.js';
 import { buildPlane } from './plane.js';
@@ -16,6 +17,7 @@ const { scene, camera, renderer } = rig;
 
 const groundTex = buildGroundTexture();
 const terrainInfo = buildTerrain(scene, groundTex.tex);
+setGroundHeightFn(heightAt); // 铰链/接触影脚下高度跟随地形（未注入时 paper 退回 y=0）
 const world = buildRegions(scene);
 const fx = buildFx(scene);
 const plane = buildPlane();

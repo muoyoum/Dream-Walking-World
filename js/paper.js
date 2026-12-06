@@ -14,6 +14,10 @@ const EDGE_COLOR = 0x4a3526;
 const edgeMat = new THREE.MeshToonMaterial({ color: EDGE_COLOR, gradientMap: GRADIENT_MAP });
 const toonCache = new Map();
 
+// 地形高度注入（terrain → ground → paper 单向依赖，由 main 装配，避免循环 import）
+let _groundY = () => 0;
+export function setGroundHeightFn(fn) { _groundY = fn || (() => 0); }
+
 export function toon(color, opts = {}) {
   const key = color + (opts.map ? opts.map.uuid : '') + (opts.emissiveMap ? 'e' + opts.emissiveMap.uuid : '')
     + (opts.emissive ?? 0) + (opts.transparent ? 't' : '');
@@ -231,7 +235,8 @@ export class Hinge {
   }
   add(obj) { this.pivot.add(obj); return this; }
   place(x, z, yaw) {
-    this.group.position.set(x, 0.07, z);
+    this.baseY = _groundY(x, z) + 0.07;
+    this.group.position.set(x, this.baseY, z);
     this.group.rotation.y = yaw;
     this.baseYaw = yaw;
     this.x = x; this.z = z;
@@ -261,6 +266,8 @@ export class Hinge {
     }
     this.p = p;
     this.group.visible = p > 0.015 || this.target === 1;
+    // 折纸人偶等件的通用动画钩子（无钩子零成本；update 本身只在可见门控内运行）
+    if (this.onAnim) this.onAnim(t, p);
   }
 }
 
@@ -276,7 +283,7 @@ export class PopupManager {
     this.foldR2 = 158 * 158;
   }
   register(hinge) {
-    const item = { hinge, x: hinge.x, z: hinge.z };
+    const item = { hinge, x: hinge.x, z: hinge.z, baseY: hinge.baseY ?? 0.07 };
     this.items.push(item);
     const cx = Math.floor((wrap(hinge.x) + WORLD_B) / CELL) % CELLS;
     const cz = Math.floor((wrap(hinge.z) + WORLD_B) / CELL) % CELLS;
@@ -299,7 +306,7 @@ export class PopupManager {
     const s = new THREE.Vector3(), zero = new THREE.Vector3(0, 0, 0);
     this.items.forEach((it, i) => {
       it.hinge.shadowIndex = i;
-      m.compose(new THREE.Vector3(it.x, 0.03, it.z), q, zero);   // 初始全部隐藏
+      m.compose(new THREE.Vector3(it.x, it.baseY - 0.04, it.z), q, zero);   // 初始全部隐藏
       inst.setMatrixAt(i, m);
     });
     inst.renderOrder = 1;
@@ -341,7 +348,7 @@ export class PopupManager {
         if (this._shadowInst) {
           const r = (h.shadowR || 3.2) * Math.min(1, h.p * 1.4);
           SV.set(r * 1.5, 1, r);
-          basePos.set(it.x, 0.03, it.z);
+          basePos.set(it.x, it.baseY - 0.04, it.z);
           M.compose(basePos, Q, SV);
           this._shadowInst.setMatrixAt(h.shadowIndex, M);
         }
@@ -350,7 +357,7 @@ export class PopupManager {
         if (this.active.has(it)) {
           this.active.delete(it);
           if (this._shadowInst) {
-            basePos.set(it.x, 0.03, it.z);
+            basePos.set(it.x, it.baseY - 0.04, it.z);
             M.compose(basePos, Q, ZERO);
             this._shadowInst.setMatrixAt(h.shadowIndex, M);
           }

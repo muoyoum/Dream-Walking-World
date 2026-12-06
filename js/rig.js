@@ -1,6 +1,7 @@
 // 灯光、雾、相机与渲染器：暖色侧主光 + 世界色阴影 + 长焦微距感
 import * as THREE from '../vendor/three.module.js';
 import { REGION_DEFS } from './ground.js';
+import { heightAt } from './terrain.js';
 import { lerp } from './rng.js';
 
 const FOG_BY_REGION = {
@@ -56,9 +57,10 @@ export function buildRig(app) {
     renderer, scene, camera, key,
     setRegionFog(id) { targetFog = FOG_BY_REGION[id] ?? baseFog; },
     follow(px, pz, dt) {
-      // 主光与阴影盒跟随飞机（世界包裹）
-      key.target.position.set(px, 0, pz);
-      key.position.set(px - 60, 90, pz + 45);
+      // 主光与阴影盒跟随飞机（世界包裹），灯位/target 的 y 贴合地形高度
+      const gy = heightAt(px, pz);
+      key.target.position.set(px, gy, pz);
+      key.position.set(px - 60, gy + 90, pz + 45);
       const c = new THREE.Color(targetFog);
       fogColor.lerp(c, Math.min(1, dt * 1.6));
       scene.fog.color.copy(fogColor);

@@ -66,6 +66,9 @@ export async function cdpSession(onConsole) {
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Network.enable');
+  await send('Network.setCacheDisabled', { cacheDisabled: true });
+  // 标签页在建连前已开始加载，忽略缓存重载一次，确保拿到最新模块
+  await send('Page.reload', { ignoreCache: true });
   return {
     async eval(expr, awaitPromise = true) {
       const r = await send('Runtime.evaluate', {
