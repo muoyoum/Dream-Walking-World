@@ -53,6 +53,24 @@ try {
   writeFileSync('frames/11-foam.png', Buffer.from(foamB64, 'base64'));
   console.log('11-foam -> frames/11-foam.png（自定义相机）');
 
+  // 12-north-castle：北门城堡正面 + 身后北岸相连山脊（自定义相机同帧取帧）
+  const customShot = async (name, gotoCmd, waitMs, camPos, look) => {
+    await session.eval(`window.__papercraft.${gotoCmd}`);
+    await session.wait(waitMs);
+    const b64 = await session.eval(`(() => {
+      const pc = window.__papercraft;
+      pc.camera.position.set(${camPos.join(',')});
+      pc.camera.lookAt(${look.join(',')});
+      pc.renderer.render(pc.scene, pc.camera);
+      return pc.renderer.domElement.toDataURL('image/png').split(',')[1];
+    })()`);
+    writeFileSync(`frames/${name}.png`, Buffer.from(b64, 'base64'));
+    console.log(`${name} -> frames/${name}.png（自定义相机）`);
+  };
+  await customShot('12-north-castle', 'goto(0,-92,30)', 2000, [2, 30, -94], [0, 9, -143]);
+  // 13-east-river：城东河高空斜视（河弯 + 东海口），聚落避让河道
+  await customShot('13-east-river', 'goto(200,-40,70)', 2000, [232, 96, -26], [205, 0, 10]);
+
   // 弹起复现验证：飞回再飞离再飞回（保持冻结）
   await session.eval("window.__papercraft.goto(0,0,26)");
   await session.wait(2000);
