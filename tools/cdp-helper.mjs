@@ -93,6 +93,9 @@ export async function cdpSession(onConsole) {
       return out;
     },
     wait(ms) { return new Promise(r => setTimeout(r, ms)); },
+    async sendGC() {
+      try { await send('HeapProfiler.enable'); await send('HeapProfiler.collectGarbage'); } catch { /* 旧版无此域时忽略 */ }
+    },
     consoleEvents,
     close() { try { ws.close(); } catch { /* noop */ } },
   };

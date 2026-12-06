@@ -182,6 +182,14 @@ export function crossCard(shape, texture, { thickness = 0.08, emissive, emissive
 
 // 折叠纸盒：四面薄卡 + 可选屋顶（建筑用，开放构造而非实心块）；wallMap/roofMap 为印刷纹理
 // wallEmissiveMap：与墙印刷对齐的自发光遮罩（黑底+亮窗），让窗户透出暖光
+// 盒几何按 0.5 分桶缓存：排屋随机尺寸量化后复用，几何总数有界不随数量线性涨
+const _boxGeoCache = new Map();
+function boxGeo(w, h, d) {
+  const key = `${Math.round(w * 2) / 2},${Math.round(h * 2) / 2},${Math.round(d * 2) / 2}`;
+  let geo = _boxGeoCache.get(key);
+  if (!geo) { geo = new THREE.BoxGeometry(w, h, d); _boxGeoCache.set(key, geo); }
+  return geo;
+}
 export function foldedBox(w, h, d, wallColor, { roofColor, roofH = 0.55, prints, wallMap, roofMap, wallEmissiveMap } = {}) {
   const g = new THREE.Group();
   const wallMat = wallMap
@@ -194,7 +202,7 @@ export function foldedBox(w, h, d, wallColor, { roofColor, roofH = 0.55, prints,
     : toon(wallColor);
   const t = 0.08;
   // 单个闭合墙盒：四面各采样整张印刷（与薄片墙同 UV），把 5 个 mesh 合并为 1，省 draw call
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+  const body = new THREE.Mesh(boxGeo(w, h, d), wallMat);
   body.position.set(0, h / 2, 0);
   body.castShadow = true;
   body.receiveShadow = true;
@@ -202,14 +210,14 @@ export function foldedBox(w, h, d, wallColor, { roofColor, roofH = 0.55, prints,
   if (roofColor || roofMap) {
     const roofMat = roofMap ? toon('#ffffff', { map: roofMap }) : toon(roofColor);
     const rw = w * 1.18, rd = d * 1.18;
-    const pane = new THREE.Mesh(new THREE.BoxGeometry(rw, t, rd), roofMat);
+    const pane = new THREE.Mesh(boxGeo(rw, t, rd), roofMat);
     pane.rotation.x = Math.PI / 5.2;
     pane.position.set(0, h + roofH * 0.42, d * 0.26);
     pane.castShadow = true;
     const pane2 = pane.clone();
     pane2.rotation.x = -Math.PI / 5.2;
     pane2.position.set(0, h + roofH * 0.42, -d * 0.26);
-    const ridge = new THREE.Mesh(new THREE.BoxGeometry(rw, t * 1.3, t * 1.3), roofMat);
+    const ridge = new THREE.Mesh(boxGeo(rw, t * 1.3, t * 1.3), roofMat);
     ridge.position.set(0, h + roofH * 0.84, 0);
     ridge.castShadow = true;
     g.add(pane, pane2, ridge);

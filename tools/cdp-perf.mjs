@@ -44,6 +44,7 @@ try {
   for (const [name, cmd] of cases) {
     await session.eval(cmd);
     await session.wait(1800); // 等铰链状态切换稳定
+    await session.sendGC?.(); // 强制 GC，取稳态堆而非瞬时垃圾
     const s = await session.eval(SAMPLE);
     console.log(name.padEnd(11), JSON.stringify(s));
   }

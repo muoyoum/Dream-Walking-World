@@ -6,6 +6,10 @@ import {
 } from './paper.js';
 import { REGION_DEFS, sampleInRegion, sampleIsland, islands, regionAt } from './ground.js';
 import { mulberry32, rrange, rpick, clamp, wrap } from './rng.js';
+import {
+  foldTree, foldPalm, foldRock, foldWell, foldBarrel, foldCart,
+  foldHut, foldLighthouse, foldPuppet,
+} from './folds.js';
 
 // ============ 轮廓 Shape ============
 function humanoidShape(w, h) {
@@ -544,6 +548,18 @@ function hingeCard(mgr, x, z, shape, tex, opt = {}) {
   return h;
 }
 
+// 3D 折纸件铰链工厂：与 hingeCard 平行，builder 返回底座在 y=0 的 Group；木偶动画钩子透传 Hinge
+function hingeGroup(mgr, x, z, builder, opt = {}) {
+  const h = new Hinge({ size: opt.size ?? 0.6, swayAmp: opt.sway ?? 0, seed: opt.seed ?? 1 });
+  const g = builder();
+  h.add(g);
+  h.place(x, z, opt.yaw ?? yawRng() * Math.PI * 2);
+  h.shadowR = opt.shadowR ?? 3;
+  if (g.userData.animate) h.onAnim = (t) => g.userData.animate(t);
+  mgr.register(h);
+  return h;
+}
+
 // 半木构城镇房屋：印刷立面（木梁+拱门洞+三排暖窗）+ 瓦楞屋顶，高层高低错落
 function buildTownHouse(rng) {
   const v = Math.floor(rng() * 3);
@@ -669,23 +685,22 @@ function buildRegion(mgr, rng, id, emitters) {
     scatter(mgr, rng, id, 8, 9, (x, z) =>
       placeGroup(() => buildMarketStall(rng), x, z, 0.6, 3.4, (x | 0) + 29, rng() * 6.28),
     1, 12);
-    // 石井
+    // 石井（3D 折叠：八棱柱井圈 + 两柱 + V 折亭顶，去 billboard）
     scatter(mgr, rng, id, 5, 18, (x, z) =>
-      hingeCard(mgr, x, z, rectShape(3.8, 4.4), TEX.well, { shadowR: 2.8, seed: x | 0, billboard: true }));
-    // 镇民（街面人气）
+      hingeGroup(mgr, x, z, foldWell, { shadowR: 2.8, seed: x | 0, size: 0.55 }));
+    // 镇民（低模折纸人偶，四肢缓摆；沿用四配色）
     scatter(mgr, rng, id, 72, 7, (x, z, i) =>
-      hingeCard(mgr, x, z, figShape, figureTexture('human', i % 4),
-        { cross: true, transparent: true, alphaTest: 0.4, shadowR: 2, seed: i + 3, sway: 0.4 }), 4);
-    // 树木退到镇外缘，框住城镇不堵街
-    scatter(mgr, rng, id, 26, 11, (x, z) =>
-      hingeCard(mgr, x, z, blobShape(6.5, 9.5, (x * 31 | 0) & 65535), TEX.tree,
-        { cross: true, shadowR: 3.6, sway: 1.6, seed: x | 0 }), 1, 150);
-    // 桶车杂物
-    scatter(mgr, rng, id, 26, 6, (x, z) =>
-      hingeCard(mgr, x, z, rectShape(2.6, 3), rng() > 0.5 ? TEX.barrel : TEX.cart,
-        { shadowR: 2, seed: x | 0, billboard: true }), 3);
-    // 中心广场：石井居中，内外两圈市棚围合，镇民与桶车填满街面
-    hingeCard(mgr, ccx, ccz, rectShape(3.8, 4.4), TEX.well, { shadowR: 2.8, seed: 909, billboard: true });
+      hingeGroup(mgr, x, z, () => foldPuppet({ ...FIGURE_CONF.human[i % 4], phase: i * 1.7 }),
+        { shadowR: 2, seed: i + 3, size: 0.5 }), 4);
+    // 树木退到镇外缘，框住城镇不堵街（三尺寸桶折叠树，替代十字卡）
+    scatter(mgr, rng, id, 26, 11, (x, z, i) =>
+      hingeGroup(mgr, x, z, () => foldTree(i % 3), { shadowR: 3.6, seed: x | 0, size: 0.7 }), 1, 150);
+    // 桶车杂物（真 3D，四面可读）
+    scatter(mgr, rng, id, 26, 6, (x, z, i) =>
+      hingeGroup(mgr, x, z, i % 2 ? foldCart : foldBarrel,
+        { shadowR: 2, seed: x | 0, size: 0.5 }), 3);
+    // 中心广场：石井居中，内外两圈市棚围合，折纸镇民与桶车填满街面
+    hingeGroup(mgr, ccx, ccz, foldWell, { shadowR: 2.8, seed: 909, size: 0.55, yaw: 0 });
     [0.5, 2.1, 3.7, 5.3].forEach((a, k) =>
       placeGroup(() => buildMarketStall(rng), ccx + Math.cos(a) * 15, ccz + Math.sin(a) * 15,
         0.6, 3.4, 910 + k, a + Math.PI / 2));
@@ -694,11 +709,13 @@ function buildRegion(mgr, rng, id, emitters) {
         0.6, 3.4, 930 + k, a + Math.PI / 2));
     for (let k = 0; k < 10; k++) {
       const a = k / 10 * Math.PI * 2, rr = 9 + (k % 2) * 9;
-      ring(rr, a, figShape, figureTexture('human', k % 4),
-        { cross: true, transparent: true, alphaTest: 0.4, shadowR: 2, sway: 0.4 });
+      hingeGroup(mgr, ccx + Math.cos(a) * rr, ccz + Math.sin(a) * rr,
+        () => foldPuppet({ ...FIGURE_CONF.human[k % 4], phase: k * 1.7 }),
+        { shadowR: 2, seed: 700 + k, size: 0.5 });
     }
     [1.9, 5.1].forEach((a, k) =>
-      ring(8, a, rectShape(2.6, 3), k ? TEX.cart : TEX.barrel, { shadowR: 2, billboard: true }));
+      hingeGroup(mgr, ccx + Math.cos(a) * 8, ccz + Math.sin(a) * 8,
+        k ? foldCart : foldBarrel, { shadowR: 2, seed: 800 + k, size: 0.5 }));
   } else if (id === 'dwarf') {
     scatter(mgr, rng, id, 22, 22, (x, z) =>
       hingeCard(mgr, x, z, blobShape(17, 13, (x * 17 | 0) & 65535), TEX.mountain,
@@ -843,25 +860,23 @@ export function buildRegions(scene) {
 
   for (const d of REGION_DEFS) buildRegion(mgr, rng, d.id, emitters);
 
-  // 岛屿：棕榈、小屋、礁石、一座灯塔
+  // 岛屿：3D 折叠棕榈、小屋、礁石、一座灯塔（位置/种子与旧立绘一致）
   islands.forEach((isl, idx) => {
     const r = mulberry32(3100 + idx);
     const trees = 2 + (idx % 2);
     for (let i = 0; i < trees; i++) {
       const [x, z] = sampleIsland(r, idx);
-      hingeCard(mgr, x, z, blobShape(4.5, 7.5, (idx * 13 + i * 7) & 65535), TEX.palm,
-        { cross: true, shadowR: 2.6, sway: 1.6, seed: idx * 10 + i });
+      hingeGroup(mgr, x, z, foldPalm, { shadowR: 2.6, seed: idx * 10 + i, size: 0.6 });
     }
     if (idx % 3 === 1) {
       const [x, z] = sampleIsland(r, idx);
-      hingeCard(mgr, x, z, rectShape(5, 5), TEX.hut, { shadowR: 3, seed: idx + 90, billboard: true });
+      hingeGroup(mgr, x, z, foldHut, { shadowR: 3, seed: idx + 90, size: 0.6 });
     }
     if (idx === 4) {
-      hingeCard(mgr, isl.x, isl.z - 4, rectShape(3.6, 9), TEX.lighthouse,
-        { shadowR: 2.6, size: 0.8, seed: 99, emissive: 0xaa7720, emissiveIntensity: 0.7, billboard: true });
+      hingeGroup(mgr, isl.x, isl.z - 4, foldLighthouse, { shadowR: 2.6, seed: 99, size: 0.7 });
     }
-    hingeCard(mgr, isl.x + rrange(r, -10, 10), isl.z + rrange(r, -10, 10),
-      blobShape(3, 2.6, (idx * 19) & 65535), TEX.rock, { shadowR: 1.8, seed: idx + 70 });
+    hingeGroup(mgr, isl.x + rrange(r, -10, 10), isl.z + rrange(r, -10, 10),
+      () => foldRock(idx), { shadowR: 1.8, seed: idx + 70, size: 0.5 });
   });
 
   mgr.buildContactShadows();
