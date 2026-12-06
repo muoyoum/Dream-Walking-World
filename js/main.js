@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { buildRig } from './rig.js';
 import { buildGroundTexture, REGION_DEFS, islands, regionAt } from './ground.js';
 import { buildTerrain, heightAt } from './terrain.js';
-import { buildWater } from './water.js';
+import { buildWater, buildRibbons } from './water.js';
 import { setGroundHeightFn } from './paper.js';
 import { buildRegions } from './regions.js';
 import { buildFx } from './fx.js';
@@ -21,6 +21,7 @@ const groundTex = buildGroundTexture();
 const terrainInfo = buildTerrain(scene, groundTex.tex);
 setGroundHeightFn(heightAt); // 铰链/接触影脚下高度跟随地形（未注入时 paper 退回 y=0）
 const water = buildWater(scene);
+const ribbons = buildRibbons(scene);
 const world = buildRegions(scene);
 const fx = buildFx(scene);
 const plane = buildPlane();
@@ -176,6 +177,7 @@ function frame(now) {
   rig.follow(p.x, p.z, dt);
   world.mgr.update(p.x, p.z, dt, simT, simT);
   water.update(simT);
+  ribbons.update(simT);
   world.updateDragons(simT, dt);
   const reg = fx.update(dt, simT, p.x, p.y, p.z, world.emitters);
   rig.setRegionFog(reg);

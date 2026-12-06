@@ -1,8 +1,9 @@
 // 动画纸海：GPU 正弦浪（整数波矢，环形接缝无缝）+ 海岸泡沫 InstancedMesh
 // 浪公式 CPU/GPU 同源：泡沫起伏与水面一致；零 CPU 顶点回传，每帧只更新 1 个 uniform
 import * as THREE from '../vendor/three.module.js';
-import { GRADIENT_MAP, makeCanvas } from './paper.js';
-import { SEA_HEX, landMaskAt } from './ground.js';
+import { GRADIENT_MAP, makeCanvas, toon } from './paper.js';
+import { SEA_HEX, landMaskAt, RIVER_CTRL, LAVA_CTRL } from './ground.js';
+import { heightAt } from './terrain.js';
 import { mulberry32 } from './rng.js';
 
 // 海面印刷：哑光同底 + 稀疏柔白短浪痕，随贴图偏移缓慢滚动
@@ -138,4 +139,100 @@ export function buildWater(scene) {
     setTime(t) { uniforms.uTime.value = t; update(t); },
   };
   return api;
+}
+
+// ---------------- 河流 / 熔岩 3D ribbon（沿贝塞尔曲线贴合 heightAt，手工三角带 1 draw/层） ----------------
+function flowTexture(kind) {
+  const W = 256, H = 64;
+  const [c, ctx] = makeCanvas(W, H);
+  const rng = mulberry32(kind === 'river' ? 9102 : 9103);
+  if (kind === 'river') {
+    ctx.fillStyle = '#b6d8e0'; ctx.fillRect(0, 0, W, H);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 30; i++) {
+      const x = rng() * W, y = rng() * H, len = 14 + rng() * 26;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + len / 2, y - 3, x + len, y); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(70,120,140,0.28)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 20; i++) {
+      const x = rng() * W, y = rng() * H, len = 12 + rng() * 20;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + len / 2, y + 3, x + len, y); ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = '#7a2410'; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 22; i++) {
+      const x = rng() * W, y = rng() * H, r = 6 + rng() * 12;
+      ctx.fillStyle = '#ff6a1a';
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.5, rng() * 0.6, 0, TWO_PI); ctx.fill();
+      ctx.fillStyle = '#ffd07a';
+      ctx.beginPath(); ctx.ellipse(x, y, r * 0.42, r * 0.22, 0, 0, TWO_PI); ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// ctrlPts：4 个 [x,z] 贝塞尔控制点；返回贴合地形的水平三角带 mesh
+function buildRibbon(ctrlPts, width, material, { segments = 56, yLift = 0.18, uvRepeat = 10 } = {}) {
+  const curve = new THREE.CubicBezierCurve3(
+    new THREE.Vector3(ctrlPts[0][0], 0, ctrlPts[0][1]),
+    new THREE.Vector3(ctrlPts[1][0], 0, ctrlPts[1][1]),
+    new THREE.Vector3(ctrlPts[2][0], 0, ctrlPts[2][1]),
+    new THREE.Vector3(ctrlPts[3][0], 0, ctrlPts[3][1]),
+  );
+  const pts = curve.getSpacedPoints(segments);
+  const positions = [], uvs = [], indices = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const pPrev = pts[Math.max(0, i - 1)], pNext = pts[Math.min(pts.length - 1, i + 1)];
+    const tx = pNext.x - pPrev.x, tz = pNext.z - pPrev.z;
+    const len = Math.hypot(tx, tz) || 1;
+    const nx = -tz / len, nz = tx / len; // 曲线水平法向
+    const y = heightAt(p.x, p.z) + yLift;
+    const hw = width / 2;
+    positions.push(p.x + nx * hw, y, p.z + nz * hw);
+    positions.push(p.x - nx * hw, y, p.z - nz * hw);
+    const u = (i / (pts.length - 1)) * uvRepeat;
+    uvs.push(u, 0, u, 1);
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 3, a, a + 3, a + 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.receiveShadow = true;
+  mesh.name = 'ribbon';
+  return mesh;
+}
+
+// 双写期：ground 印刷河/熔岩线保留，ribbon 在上层贴合；截图确认后再删印刷线
+export function buildRibbons(scene) {
+  const riverTex = flowTexture('river');
+  const lavaTex = flowTexture('lava');
+  // 河流：深蓝宽床 + 浅蓝滚动窄流层（窄层再抬高 0.06，杜绝共面 z-fighting）
+  const riverWide = buildRibbon(RIVER_CTRL.pts, RIVER_CTRL.widths[0], toon('#3f7d92'), { yLift: 0.16 });
+  const riverNarrow = buildRibbon(RIVER_CTRL.pts, RIVER_CTRL.widths[1], toon('#ffffff', { map: riverTex }), { yLift: 0.22 });
+  // 熔岩：暗红宽床 + 发光滚动熔流（map 与 emissiveMap 同源）
+  const lavaWide = buildRibbon(LAVA_CTRL.pts, LAVA_CTRL.widths[0], toon('#5a1a0c'), { yLift: 0.16 });
+  const lavaGlow = buildRibbon(LAVA_CTRL.pts, LAVA_CTRL.widths[1], toon('#ffffff', {
+    map: lavaTex, emissiveMap: lavaTex, emissive: 0xff7a20, emissiveIntensity: 0.85,
+  }), { yLift: 0.22 });
+  for (const m of [riverWide, riverNarrow, lavaWide, lavaGlow]) scene.add(m);
+  return {
+    meshes: [riverWide, riverNarrow, lavaWide, lavaGlow],
+    update(t) {
+      riverTex.offset.x = (t * 0.05) % 1;
+      lavaTex.offset.x = (t * 0.06) % 1;
+    },
+  };
 }
