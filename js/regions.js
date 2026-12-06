@@ -4,7 +4,7 @@ import {
   GRADIENT_MAP, toon, printTexture, paperBase, printLayer, makeCanvas, dot,
   rectShape, blobShape, cardMesh, crossCard, foldedBox, Hinge,
 } from './paper.js';
-import { REGION_DEFS, sampleInRegion, sampleIsland, islands, regionAt } from './ground.js';
+import { REGION_DEFS, sampleInRegion, sampleIsland, islands, regionAt, distToHumanRiver } from './ground.js';
 import { mulberry32, rrange, rpick, clamp, wrap } from './rng.js';
 import {
   foldTree, foldPalm, foldRock, foldWell, foldBarrel, foldCart,
@@ -619,7 +619,7 @@ function buildDragon(scene, cx, cz, radius, alt, speed, phase) {
 // ============ 区域组装 ============
 // cluster>1 时每个锚点周围放一组（4-15 单位半径），组成可读的小群落，群落间留空地
 // keepoutR：以大陆中心为圆心的禁布半径，给中心广场/招牌群落留空
-function scatter(mgr, rng, regionId, n, minDist, builder, cluster = 1, keepoutR = 0) {
+function scatter(mgr, rng, regionId, n, minDist, builder, cluster = 1, keepoutR = 0, avoidFn = null) {
   const placed = [];
   const [rcx, rcz] = regionCenter(regionId);
   let guard = 0;
@@ -633,6 +633,7 @@ function scatter(mgr, rng, regionId, n, minDist, builder, cluster = 1, keepoutR 
       if (placed.length >= n) break;
       if (regionAt(x, z) !== regionId) continue;
       if (keepoutR && (x - rcx) ** 2 + (z - rcz) ** 2 < keepoutR * keepoutR) continue;
+      if (avoidFn && avoidFn(x, z)) continue;
       if (placed.some(p => (p[0] - x) ** 2 + (p[1] - z) ** 2 < minDist * minDist)) continue;
       builder(x, z, placed.length);
       placed.push([x, z]);
@@ -650,6 +651,8 @@ function buildRegion(mgr, rng, id, emitters) {
       { seed: 700 + vi++ * 131 + id.length * 17, ...opt });
   if (id === 'human') {
     const d = regionCenter(id);
+    // 城东河避让：河床半宽 4.5 + 件脚/接触影余量，9.5 内不落任何聚落件
+    const avoidRiver = (x, z) => distToHumanRiver(x, z) < 9.5;
     // 把折叠盒建筑（房/教堂/市棚）放进铰链立绘
     const placeGroup = (builder, x, z, size, shadowR, seed, yaw) => {
       const h = new Hinge({ size, seed });
@@ -680,25 +683,25 @@ function buildRegion(mgr, rng, id, emitters) {
     // 镇外零散村舍，飞离核心仍有聚落
     scatter(mgr, rng, id, 12, 14, (x, z) =>
       placeGroup(() => buildTownHouse(rng), x, z, 0.82, 5.5, (x * 7 | 0) + 13, rng() * 6.28),
-    1, 132);
+    1, 132, avoidRiver);
     // 集市场棚：广场四棚 + 街巷散棚
     scatter(mgr, rng, id, 8, 9, (x, z) =>
       placeGroup(() => buildMarketStall(rng), x, z, 0.6, 3.4, (x | 0) + 29, rng() * 6.28),
-    1, 12);
+    1, 12, avoidRiver);
     // 石井（3D 折叠：八棱柱井圈 + 两柱 + V 折亭顶，去 billboard）
     scatter(mgr, rng, id, 5, 18, (x, z) =>
-      hingeGroup(mgr, x, z, foldWell, { shadowR: 2.8, seed: x | 0, size: 0.55 }));
+      hingeGroup(mgr, x, z, foldWell, { shadowR: 2.8, seed: x | 0, size: 0.55 }), 1, 0, avoidRiver);
     // 镇民（低模折纸人偶，四肢缓摆；沿用四配色）
     scatter(mgr, rng, id, 72, 7, (x, z, i) =>
       hingeGroup(mgr, x, z, () => foldPuppet({ ...FIGURE_CONF.human[i % 4], phase: i * 1.7 }),
-        { shadowR: 2, seed: i + 3, size: 0.5 }), 4);
+        { shadowR: 2, seed: i + 3, size: 0.5 }), 4, 0, avoidRiver);
     // 树木退到镇外缘，框住城镇不堵街（三尺寸桶折叠树，替代十字卡）
     scatter(mgr, rng, id, 26, 11, (x, z, i) =>
-      hingeGroup(mgr, x, z, () => foldTree(i % 3), { shadowR: 3.6, seed: x | 0, size: 0.7 }), 1, 150);
+      hingeGroup(mgr, x, z, () => foldTree(i % 3), { shadowR: 3.6, seed: x | 0, size: 0.7 }), 1, 150, avoidRiver);
     // 桶车杂物（真 3D，四面可读）
     scatter(mgr, rng, id, 26, 6, (x, z, i) =>
       hingeGroup(mgr, x, z, i % 2 ? foldCart : foldBarrel,
-        { shadowR: 2, seed: x | 0, size: 0.5 }), 3);
+        { shadowR: 2, seed: x | 0, size: 0.5 }), 3, 0, avoidRiver);
     // 中心广场：石井居中，内外两圈市棚围合，折纸镇民与桶车填满街面
     hingeGroup(mgr, ccx, ccz, foldWell, { shadowR: 2.8, seed: 909, size: 0.55, yaw: 0 });
     [0.5, 2.1, 3.7, 5.3].forEach((a, k) =>

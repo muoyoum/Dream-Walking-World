@@ -133,6 +133,31 @@ export const LAVA_CTRL = {
   pts: [[-180, 400], [-60, 480], [-120, 620], [40, 740]],
   widths: [18, 10, 3.5],
 };
+// 人类区城东河：东山泉绕压平区外（全程离中心 r>200），东南弯后止于东岸线 (266,46)
+export const HUMAN_RIVER_CTRL = {
+  pts: [[165, -130], [205, -60], [235, 10], [266, 46]],
+  widths: [9, 2.5],
+};
+// 点到人类河曲线的距离（24 段折线逼近），供聚落摆放避让河道
+export function distToHumanRiver(x, z) {
+  const [p0, p1, p2, p3] = HUMAN_RIVER_CTRL.pts;
+  const bez = (a, b, c, d, t) => {
+    const u = 1 - t;
+    return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
+  };
+  let best = Infinity, px = p0[0], pz = p0[1];
+  for (let i = 1; i <= 24; i++) {
+    const t = i / 24;
+    const cx = bez(p0[0], p1[0], p2[0], p3[0], t);
+    const cz = bez(p0[1], p1[1], p2[1], p3[1], t);
+    const dx = cx - px, dz = cz - pz, len2 = dx * dx + dz * dz || 1e-6;
+    const tt = Math.min(1, Math.max(0, ((x - px) * dx + (z - pz) * dz) / len2));
+    const qx = px + dx * tt, qz = pz + dz * tt;
+    best = Math.min(best, Math.hypot(x - qx, z - qz));
+    px = cx; pz = cz;
+  }
+  return best;
+}
 
 // ---------------- 印刷 ----------------
 function paintSea(ctx, S, rng) {
@@ -207,6 +232,16 @@ function paintGroundDetails(ctx, S, d, rng) {
     ctx.beginPath(); ctx.arc(S / 2, S / 2, 34, 0, Math.PI * 2); ctx.stroke();
     ctx.strokeStyle = 'rgba(110,88,58,0.4)'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(S / 2, S / 2, 40, 0, Math.PI * 2); ctx.stroke();
+    // 城东河（与 water.js 3D ribbon 同源双写；轮廓 clip 已在函数入口生效）
+    const hp = HUMAN_RIVER_CTRL.pts;
+    const humanRiverPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(px(hp[0][0]), py(hp[0][1]));
+      ctx.bezierCurveTo(px(hp[1][0]), py(hp[1][1]), px(hp[2][0]), py(hp[2][1]), px(hp[3][0]), py(hp[3][1]));
+    };
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(120,168,186,0.85)'; ctx.lineWidth = HUMAN_RIVER_CTRL.widths[0]; humanRiverPath(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(235,248,250,0.75)'; ctx.lineWidth = HUMAN_RIVER_CTRL.widths[1]; humanRiverPath(); ctx.stroke();
   } else if (d.id === 'dwarf') {
     flecks(1100, ['rgba(70,48,34,0.3)', 'rgba(255,240,220,0.16)'], 1.8);
     flects_gems();

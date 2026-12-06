@@ -2,7 +2,7 @@
 // 浪公式 CPU/GPU 同源：泡沫起伏与水面一致；零 CPU 顶点回传，每帧只更新 1 个 uniform
 import * as THREE from '../vendor/three.module.js';
 import { GRADIENT_MAP, makeCanvas, toon } from './paper.js';
-import { SEA_HEX, landMaskAt, RIVER_CTRL, LAVA_CTRL } from './ground.js';
+import { SEA_HEX, landMaskAt, RIVER_CTRL, LAVA_CTRL, HUMAN_RIVER_CTRL } from './ground.js';
 import { heightAt } from './terrain.js';
 import { mulberry32 } from './rng.js';
 
@@ -178,7 +178,8 @@ function flowTexture(kind) {
 }
 
 // ctrlPts：4 个 [x,z] 贝塞尔控制点；返回贴合地形的水平三角带 mesh
-function buildRibbon(ctrlPts, width, material, { segments = 56, yLift = 0.18, uvRepeat = 10 } = {}) {
+// taperStart：起始端在该比例内宽度由 0 平滑展到全宽（河流源头消硬截面）
+function buildRibbon(ctrlPts, width, material, { segments = 56, yLift = 0.18, uvRepeat = 10, taperStart = 0 } = {}) {
   const curve = new THREE.CubicBezierCurve3(
     new THREE.Vector3(ctrlPts[0][0], 0, ctrlPts[0][1]),
     new THREE.Vector3(ctrlPts[1][0], 0, ctrlPts[1][1]),
@@ -194,7 +195,8 @@ function buildRibbon(ctrlPts, width, material, { segments = 56, yLift = 0.18, uv
     const len = Math.hypot(tx, tz) || 1;
     const nx = -tz / len, nz = tx / len; // 曲线水平法向
     const y = heightAt(p.x, p.z) + yLift;
-    const hw = width / 2;
+    const taper = taperStart ? Math.min(1, (i / (pts.length - 1)) / taperStart) : 1;
+    const hw = width / 2 * (taper * taper * (3 - 2 * taper));
     positions.push(p.x + nx * hw, y, p.z + nz * hw);
     positions.push(p.x - nx * hw, y, p.z - nz * hw);
     const u = (i / (pts.length - 1)) * uvRepeat;
@@ -222,14 +224,17 @@ export function buildRibbons(scene) {
   // 河流：深蓝宽床 + 浅蓝滚动窄流层（窄层再抬高 0.06，杜绝共面 z-fighting）
   const riverWide = buildRibbon(RIVER_CTRL.pts, RIVER_CTRL.widths[0], toon('#3f7d92'), { yLift: 0.16 });
   const riverNarrow = buildRibbon(RIVER_CTRL.pts, RIVER_CTRL.widths[1], toon('#ffffff', { map: riverTex }), { yLift: 0.22 });
+  // 人类城东河：同色系两层，窄流层复用河滚动纹理；源头 14% 锥化消硬截面
+  const humanWide = buildRibbon(HUMAN_RIVER_CTRL.pts, HUMAN_RIVER_CTRL.widths[0], toon('#3f7d92'), { yLift: 0.16, taperStart: 0.14 });
+  const humanNarrow = buildRibbon(HUMAN_RIVER_CTRL.pts, HUMAN_RIVER_CTRL.widths[1], toon('#ffffff', { map: riverTex }), { yLift: 0.22, taperStart: 0.14 });
   // 熔岩：暗红宽床 + 发光滚动熔流（map 与 emissiveMap 同源）
   const lavaWide = buildRibbon(LAVA_CTRL.pts, LAVA_CTRL.widths[0], toon('#5a1a0c'), { yLift: 0.16 });
   const lavaGlow = buildRibbon(LAVA_CTRL.pts, LAVA_CTRL.widths[1], toon('#ffffff', {
     map: lavaTex, emissiveMap: lavaTex, emissive: 0xff7a20, emissiveIntensity: 0.85,
   }), { yLift: 0.22 });
-  for (const m of [riverWide, riverNarrow, lavaWide, lavaGlow]) scene.add(m);
+  for (const m of [riverWide, riverNarrow, humanWide, humanNarrow, lavaWide, lavaGlow]) scene.add(m);
   return {
-    meshes: [riverWide, riverNarrow, lavaWide, lavaGlow],
+    meshes: [riverWide, riverNarrow, humanWide, humanNarrow, lavaWide, lavaGlow],
     update(t) {
       riverTex.offset.x = (t * 0.05) % 1;
       lavaTex.offset.x = (t * 0.06) % 1;
