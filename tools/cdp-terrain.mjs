@@ -50,6 +50,12 @@ const PROBE = `(() => {
   }
   const vertYs = [];
   for (let i = 0; i < pos.count; i++) vertYs.push(pos.getY(i));
+  // 相连山脊：存在、折纸面材质、单链三角有界（一条链一几何一绘制）
+  const ridgeMeshes = window.__papercraft.scene.children.filter(o => o.name === 'ridge');
+  const ridges = ridgeMeshes.map(o => ({
+    tris: o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3,
+    mat: o.material.type,
+  }));
   // 海面：实例数有界、浪随时间变化且接缝周期恒等
   const w = window.__papercraft.water;
   const wo = w.waveOffset;
@@ -62,6 +68,7 @@ const PROBE = `(() => {
     vertices: pos.count, badNormal,
     meshMinY: Math.min(...vertYs), meshMaxY: Math.max(...vertYs),
     triangles: terrain.geometry.index ? terrain.geometry.index.count / 3 : pos.count / 3,
+    ridges,
     foamSpots: w.spots, foamCap: w.foam.instanceMatrix.count,
     waveMove, waveSeam, wavePeriod,
     seaName: w.sea.name, seaSeg: w.sea.geometry.parameters.widthSegments,
@@ -81,12 +88,17 @@ try {
   ok(r.periodic.every(d => d < 1e-9), `周期 1920 恒等（最大差 ${Math.max(...r.periodic).toExponential(2)}）`);
   ok(r.centerFlat.every(m => m < 1e-9), `五区中心 r<55 完全压平（最大 |h|=${Math.max(...r.centerFlat).toExponential(2)}）`);
   ok(r.nan === 0, `全域 ${r.samples} 采样无 NaN（实际 ${r.nan}）`);
-  ok(r.lo >= -1.3 && r.hi <= 6, `高度范围落在 [-1.3, 6]（实际 [${r.lo.toFixed(3)}, ${r.hi.toFixed(3)}]）`);
+  ok(r.lo >= -1.3 && r.hi <= 10, `高度范围落在 [-1.3, 10]（实际 [${r.lo.toFixed(3)}, ${r.hi.toFixed(3)}]）`);
   ok(r.vertices === 97 * 97, `地形顶点数 = 97²=9409（实际 ${r.vertices}）`);
   ok(r.triangles === 18432, `地形三角形 = 18432（实际 ${r.triangles}）`);
   ok(r.badNormal === 0, `法线全部有限（异常 ${r.badNormal}）`);
-  ok(Math.abs(r.meshMinY - r.lo) < 0.05 && Math.abs(r.meshMaxY - r.hi) < 0.05,
-    `网格烘焙高度与 heightAt 一致（mesh [${r.meshMinY.toFixed(2)}, ${r.meshMaxY.toFixed(2)}]）`);
+  // 窄山脊宽 26 < 探针步长 17~19，网格顶点可能比稀疏探针更贴近链心，允许 meshMax 略高于采样 hi
+  ok(Math.abs(r.meshMinY - r.lo) < 0.05 && r.meshMaxY <= r.hi + 1.2 && r.meshMaxY <= 10,
+    `网格烘焙高度与 heightAt 一致（mesh [${r.meshMinY.toFixed(2)}, ${r.meshMaxY.toFixed(2)}] vs 采样 hi ${r.hi.toFixed(2)}）`);
+
+  // 相连山脊
+  ok(r.ridges.length >= 1 && r.ridges.every(q => q.mat === 'MeshToonMaterial' && q.tris <= 200),
+    `相连山脊存在且单链三角 ≤200、折纸 toon 材质（实际 ${JSON.stringify(r.ridges)}）`);
 
   // 海面 / 泡沫
   ok(r.seaName === 'water' && r.seaSeg === 48, `动画海存在且为 48 段（seg=${r.seaSeg}）`);

@@ -1,23 +1,26 @@
 // 周期 3D 地形：整数波矢正弦高度场（环形接缝浮点恒等）+ 聚落压平 + 海岸羽化 + 山脊注册表
 // 依赖方向 terrain → ground → paper，不反向依赖；高度函数经 setGroundHeightFn 注入 paper
 import * as THREE from '../vendor/three.module.js';
-import { GRADIENT_MAP } from './paper.js';
+import { GRADIENT_MAP, toon } from './paper.js';
 import { landMaskAt, buildOuterSea, REGION_DEFS, islands } from './ground.js';
+import { mountainRange } from './folds.js';
 import { wrapDelta, WORLD_B, clamp } from './rng.js';
 
 const PERIOD = WORLD_B * 2; // 1920，与环形世界同周期
 const TWO_PI = Math.PI * 2;
 const SEA_FLOOR = -0.9;
 
-// 6 组整数波矢缓丘：ΣA=4.85（≤5.5），波长 640~1920，最大坡度约 2°
+// 8 组整数波矢缓丘：ΣA=11.3，波长 384~1920，最坏坡度约 3.5°（郊外明显起伏、城区仍压平）
 // 波矢为整数 → x 平移 1920 时相位增量恰为 2π 整数倍，接缝无跳变
 const WAVES = [
-  { kx: 1, kz: 0, A: 1.25, ph: 0.7 },
-  { kx: 0, kz: 1, A: 1.15, ph: 2.1 },
-  { kx: 2, kz: 1, A: 0.85, ph: 4.2 },
-  { kx: 1, kz: 2, A: 0.75, ph: 1.3 },
-  { kx: 3, kz: 2, A: 0.45, ph: 5.0 },
-  { kx: 2, kz: 3, A: 0.40, ph: 3.4 },
+  { kx: 1, kz: 0, A: 2.6, ph: 0.7 },
+  { kx: 0, kz: 1, A: 2.3, ph: 2.1 },
+  { kx: 2, kz: 1, A: 1.7, ph: 4.2 },
+  { kx: 1, kz: 2, A: 1.5, ph: 1.3 },
+  { kx: 3, kz: 2, A: 1.0, ph: 5.0 },
+  { kx: 2, kz: 3, A: 0.9, ph: 3.4 },
+  { kx: 4, kz: 3, A: 0.7, ph: 0.2 },
+  { kx: 3, kz: 4, A: 0.6, ph: 2.8 },
 ];
 
 // 聚落压平半径：人类城邦广场排屋范围最大
@@ -80,7 +83,8 @@ function ridgeAt(x, z) {
     }
     const across = 1 - smoothstep01(Math.sqrt(bestD2) / r.width); // 链上 1 → 链外 0
     const along = 0.55 + 0.45 * Math.sin(TWO_PI * r.peaks * bestT / Math.max(1, segLenSum));
-    h = Math.max(h, r.height * across * along);
+    // 高度场只抬 40% 作基座衔接，锐利折纸峰由 mountainRange 棱柱承担（避免山体被地形淹没）
+    h = Math.max(h, r.height * 0.4 * across * along);
   }
   return h;
 }
@@ -124,4 +128,20 @@ export function buildTerrain(scene, tex) {
   // 外围海纸沉到海床之下，只补 2048 地形外的环形背景
   buildOuterSea(scene, SEA_FLOOR - 0.4);
   return { mesh, minY, maxY, vertices: pos.count, triangles: SEG * SEG * 2 };
+}
+
+// ---------------- 相连山脊网格（一条链一几何一绘制；需先 addRidge 注册再调用） ----------------
+export function buildRidges(scene) {
+  const mat = toon('#8a8480'); // 与 foldRock 同源岩灰
+  const meshes = [];
+  for (const r of ridges) {
+    const geo = mountainRange(r.polyline, { width: r.width, height: r.height, peaks: r.peaks });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'ridge';
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    meshes.push(mesh);
+  }
+  return meshes;
 }

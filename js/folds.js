@@ -286,21 +286,21 @@ export function foldPuppet(conf = {}) {
   return g; // 6-7 mesh
 }
 
-// ---------------- 相连山脊（一条链一几何一绘制；本期注册表留空，供后续矮人/巨龙区） ----------------
+// ---------------- 相连山脊（一条链一几何一绘制；截面跨折线关节连续，关节处自然折出棱面） ----------------
 export function mountainRange(polyline, { width = 24, height = 18, peaks = 5 } = {}) {
   const pts = polyline;
   const pos = [];
+  let prev = null; // 跨段保留：折线关节处不裂成孤立小山
   for (let i = 0; i < pts.length - 1; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
     const dx = bx - ax, dz = bz - az;
     const len = Math.hypot(dx, dz) || 1;
     const nx = -dz / len, nz = dx / len;     // 链法向
     const n = Math.max(2, Math.round(len / 18));
-    let prev = null;
-    for (let k = 0; k <= n; k++) {
+    for (let k = i === 0 ? 0 : 1; k <= n; k++) { // 跳过关节重复截面，由 prev 直接搭桥
       const t = k / n;
       const cx = ax + dx * t, cz = az + dz * t;
-      const peak = height * (0.6 + 0.4 * Math.sin(t * Math.PI * peaks + i));
+      const peak = height * (0.74 + 0.26 * Math.sin(t * Math.PI * peaks + i));
       const apex = [cx, peak, cz];
       const lf = [cx + nx * width / 2, 0, cz + nz * width / 2];
       const rf = [cx - nx * width / 2, 0, cz - nz * width / 2];

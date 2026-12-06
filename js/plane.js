@@ -133,7 +133,8 @@ export function buildPlane() {
   function applyTransform() {
     group.position.copy(state.pos);
     group.rotation.order = 'YXZ';
-    group.rotation.y = state.yaw;
+    // 模型机头建在局部 -Z，而 forward=(sin yaw,cos yaw)；补 π 让机头对齐运动方向
+    group.rotation.y = state.yaw + Math.PI;
     group.rotation.x = state.pitch;
     group.rotation.z = -state.roll;
   }

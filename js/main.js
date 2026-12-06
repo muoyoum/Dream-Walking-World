@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { buildRig } from './rig.js';
 import { buildGroundTexture, REGION_DEFS, islands, regionAt } from './ground.js';
-import { buildTerrain, heightAt } from './terrain.js';
+import { buildTerrain, buildRidges, addRidge, heightAt } from './terrain.js';
 import { buildWater, buildRibbons } from './water.js';
 import { setGroundHeightFn } from './paper.js';
 import { buildRegions } from './regions.js';
@@ -17,8 +17,12 @@ const app = document.getElementById('app');
 const rig = buildRig(app);
 const { scene, camera, renderer } = rig;
 
+// 相连山脊：人类城邦北岸陆地带（逐点核对 landMask，全链 r>160 压平区外、脚掌不进水），须在地形烘焙前注册
+addRidge([[-225, -188], [-110, -200], [10, -205], [120, -202], [185, -190]], { width: 26, height: 15, peaks: 4 });
+
 const groundTex = buildGroundTexture();
 const terrainInfo = buildTerrain(scene, groundTex.tex);
+buildRidges(scene);
 setGroundHeightFn(heightAt); // 铰链/接触影脚下高度跟随地形（未注入时 paper 退回 y=0）
 const water = buildWater(scene);
 const ribbons = buildRibbons(scene);
@@ -140,7 +144,7 @@ function drawMinimap() {
   const p = plane.state.pos;
   mctx.save();
   mctx.translate(toMap(p.x), toMap(p.z));
-  mctx.rotate(plane.state.yaw);
+  mctx.rotate(plane.state.yaw + Math.PI); // 与模型渲染补偿一致，箭头指向真实运动方向
   mctx.fillStyle = '#b03a2a';
   mctx.beginPath(); mctx.moveTo(0, -5); mctx.lineTo(3.6, 4.5); mctx.lineTo(-3.6, 4.5); mctx.closePath(); mctx.fill();
   mctx.restore();
