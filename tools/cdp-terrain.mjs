@@ -88,12 +88,12 @@ try {
   ok(r.periodic.every(d => d < 1e-9), `周期 1920 恒等（最大差 ${Math.max(...r.periodic).toExponential(2)}）`);
   ok(r.centerFlat.every(m => m < 1e-9), `五区中心 r<55 完全压平（最大 |h|=${Math.max(...r.centerFlat).toExponential(2)}）`);
   ok(r.nan === 0, `全域 ${r.samples} 采样无 NaN（实际 ${r.nan}）`);
-  ok(r.lo >= -1.3 && r.hi <= 10, `高度范围落在 [-1.3, 10]（实际 [${r.lo.toFixed(3)}, ${r.hi.toFixed(3)}]）`);
+  ok(r.lo >= -1.3 && r.hi <= 12, `高度范围落在 [-1.3, 12]（实际 [${r.lo.toFixed(3)}, ${r.hi.toFixed(3)}]）`);
   ok(r.vertices === 97 * 97, `地形顶点数 = 97²=9409（实际 ${r.vertices}）`);
   ok(r.triangles === 18432, `地形三角形 = 18432（实际 ${r.triangles}）`);
   ok(r.badNormal === 0, `法线全部有限（异常 ${r.badNormal}）`);
   // 窄山脊宽 26 < 探针步长 17~19，网格顶点可能比稀疏探针更贴近链心，允许 meshMax 略高于采样 hi
-  ok(Math.abs(r.meshMinY - r.lo) < 0.05 && r.meshMaxY <= r.hi + 1.2 && r.meshMaxY <= 10,
+  ok(Math.abs(r.meshMinY - r.lo) < 0.05 && r.meshMaxY <= r.hi + 1.2 && r.meshMaxY <= 12,
     `网格烘焙高度与 heightAt 一致（mesh [${r.meshMinY.toFixed(2)}, ${r.meshMaxY.toFixed(2)}] vs 采样 hi ${r.hi.toFixed(2)}）`);
 
   // 相连山脊

@@ -60,6 +60,24 @@ export function addRidge(polyline, opts = {}) {
   });
 }
 
+// 点到任一注册山脊折线的水平最小距离（wrapDelta 接缝安全），供聚落/植被避让山体
+export function distToAnyRidge(x, z) {
+  let best = Infinity;
+  for (const r of ridges) {
+    const pts = r.polyline;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+      const vx = wrapDelta(bx, ax), vz = wrapDelta(bz, az);
+      const wx = wrapDelta(x, ax), wz = wrapDelta(z, az);
+      const len2 = vx * vx + vz * vz || 1e-6;
+      const t = clamp((wx * vx + wz * vz) / len2, 0, 1);
+      const dx = wrapDelta(x, ax + vx * t), dz = wrapDelta(z, az + vz * t);
+      best = Math.min(best, Math.hypot(dx, dz));
+    }
+  }
+  return best;
+}
+
 function ridgeAt(x, z) {
   if (!ridges.length) return 0;
   let h = 0;

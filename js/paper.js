@@ -282,13 +282,18 @@ export class Hinge {
 // ---------- 弹起管理器：环形世界空间分桶，只步进飞机附近的立绘 ----------
 const CELL = 80;
 const CELLS = Math.round((2 * WORLD_B) / CELL);
+// 前向预判唤醒（椭圆尾流）：最高速 82.5u/s 时，正前方 215 单位即触发，留 ~2.6s
+// 给错峰延迟(≤0.22s)+弹簧弹起(settle ~1s)，保证立绘在飞机抵达前完全站起
+const WAKE_FWD = 215, WAKE_SIDE = 105, WAKE_BACK = 25;
+const WAKE_FWD2 = WAKE_FWD * WAKE_FWD, WAKE_SIDE2 = WAKE_SIDE * WAKE_SIDE;
+const NEAR_R2 = 95 * 95;          // 近身圆盘：侧向掠过的件也开
+const FOLD_R2 = 160 * 160;        // 超出此距折回
+const FOLD_BACK = 80;             // 落到身后 80 即折回
 export class PopupManager {
   constructor(scene) {
     this.scene = scene;
     this.grid = new Map();
     this.items = [];
-    this.popR2 = 112 * 112;
-    this.foldR2 = 158 * 158;
   }
   register(hinge) {
     const item = { hinge, x: hinge.x, z: hinge.z, baseY: hinge.baseY ?? 0.07 };
@@ -323,7 +328,7 @@ export class PopupManager {
     this._shadowInst = inst;
     this._shadowM = m; this._shadowQ = q; this._shadowS = s;
   }
-  update(px, pz, dt, now, t) {
+  update(px, pz, dt, now, t, yaw = 0) {
     // 调试门：debugFolds 样件阵列验收时隐藏全部立绘与接触影（正常玩法恒为 false，零成本）
     if (this.debugHide) {
       if (this._shadowInst) {
@@ -341,16 +346,23 @@ export class PopupManager {
     const pcx = Math.floor((wrap(px) + WORLD_B) / CELL) % CELLS;
     const pcz = Math.floor((wrap(pz) + WORLD_B) / CELL) % CELLS;
     const near = new Set();
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    // 5×5 邻格：前向唤醒半径 240 > 单格 80，两圈格保证尾流全程被扫描覆盖
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
       const k = ((pcx + dx + CELLS) % CELLS) + ',' + ((pcz + dz + CELLS) % CELLS);
       const cell = this.grid.get(k);
       if (cell) for (const it of cell) near.add(it);
     }
-    // 邻格内：近距离弹起，远距离折回
+    // 前向椭圆尾流：f=前向距离、s=侧向距离（均走 wrapDelta，环形接缝安全）
+    const sy = Math.sin(yaw), cy = Math.cos(yaw);
     for (const it of near) {
-      const d2 = wrapDelta(px, it.x) ** 2 + wrapDelta(pz, it.z) ** 2;
-      if (d2 < this.popR2) it.hinge.setOpen(true, now);
-      else if (d2 > this.foldR2) it.hinge.setOpen(false, now);
+      const dx = wrapDelta(it.x, px), dz = wrapDelta(it.z, pz);
+      const f = dx * sy + dz * cy;
+      const s = dx * cy - dz * sy;
+      const d2 = dx * dx + dz * dz;
+      const inWake = f > -WAKE_BACK
+        && (d2 < NEAR_R2 || (f * f / WAKE_FWD2 + s * s / WAKE_SIDE2 < 1));
+      if (inWake) it.hinge.setOpen(true, now);
+      else if (f < -FOLD_BACK || d2 > FOLD_R2) it.hinge.setOpen(false, now);
     }
     // 已激活但离开邻格的立绘也要折回（防止跨格后常开）
     if (!this.active) this.active = new Set();

@@ -2,7 +2,10 @@
 // 浪公式 CPU/GPU 同源：泡沫起伏与水面一致；零 CPU 顶点回传，每帧只更新 1 个 uniform
 import * as THREE from '../vendor/three.module.js';
 import { GRADIENT_MAP, makeCanvas, toon } from './paper.js';
-import { SEA_HEX, landMaskAt, RIVER_CTRL, LAVA_CTRL, HUMAN_RIVER_CTRL } from './ground.js';
+import {
+  SEA_HEX, landMaskAt, RIVER_CTRL, LAVA_CTRL, HUMAN_RIVER_CTRL,
+  HUMAN_SOUTH_RIVER_CTRL, DWARF_RIVER_CTRL, DRAGON_RIVER_CTRL,
+} from './ground.js';
 import { heightAt } from './terrain.js';
 import { mulberry32 } from './rng.js';
 
@@ -179,7 +182,7 @@ function flowTexture(kind) {
 
 // ctrlPts：4 个 [x,z] 贝塞尔控制点；返回贴合地形的水平三角带 mesh
 // taperStart：起始端在该比例内宽度由 0 平滑展到全宽（河流源头消硬截面）
-function buildRibbon(ctrlPts, width, material, { segments = 56, yLift = 0.18, uvRepeat = 10, taperStart = 0 } = {}) {
+function buildRibbon(ctrlPts, width, material, { segments = 48, yLift = 0.18, uvRepeat = 10, taperStart = 0 } = {}) {
   const curve = new THREE.CubicBezierCurve3(
     new THREE.Vector3(ctrlPts[0][0], 0, ctrlPts[0][1]),
     new THREE.Vector3(ctrlPts[1][0], 0, ctrlPts[1][1]),
@@ -232,9 +235,16 @@ export function buildRibbons(scene) {
   const lavaGlow = buildRibbon(LAVA_CTRL.pts, LAVA_CTRL.widths[1], toon('#ffffff', {
     map: lavaTex, emissiveMap: lavaTex, emissive: 0xff7a20, emissiveIntensity: 0.85,
   }), { yLift: 0.22 });
-  for (const m of [riverWide, riverNarrow, humanWide, humanNarrow, lavaWide, lavaGlow]) scene.add(m);
+  // 新增三河：人类城南河 / 矮人河 / 巨龙河，同色系两层，源头 14% 锥化
+  const extra = [
+    HUMAN_SOUTH_RIVER_CTRL, DWARF_RIVER_CTRL, DRAGON_RIVER_CTRL,
+  ].flatMap(ctrl => [
+    buildRibbon(ctrl.pts, ctrl.widths[0], toon('#3f7d92'), { yLift: 0.16, taperStart: 0.14 }),
+    buildRibbon(ctrl.pts, ctrl.widths[1], toon('#ffffff', { map: riverTex }), { yLift: 0.22, taperStart: 0.14 }),
+  ]);
+  for (const m of [riverWide, riverNarrow, humanWide, humanNarrow, lavaWide, lavaGlow, ...extra]) scene.add(m);
   return {
-    meshes: [riverWide, riverNarrow, humanWide, humanNarrow, lavaWide, lavaGlow],
+    meshes: [riverWide, riverNarrow, humanWide, humanNarrow, lavaWide, lavaGlow, ...extra],
     update(t) {
       riverTex.offset.x = (t * 0.05) % 1;
       lavaTex.offset.x = (t * 0.06) % 1;

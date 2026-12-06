@@ -19,6 +19,13 @@ const { scene, camera, renderer } = rig;
 
 // 相连山脊：人类城邦北岸陆地带（逐点核对 landMask，全链 r>160 压平区外、脚掌不进水），须在地形烘焙前注册
 addRidge([[-225, -188], [-110, -200], [10, -205], [120, -202], [185, -190]], { width: 26, height: 15, peaks: 4 });
+// 五大陆纵深山脊（CDP 逐点探针核对：脚掌全在陆地轮廓内、rMin≥138 压平区外、离接缝≥177、河脊间距≥45）
+addRidge([[-174, -47], [-165, -95], [-138, -138], [-100, -173]], { width: 26, height: 14, peaks: 3 }); // 人类西岸丘陵
+addRidge([[-385, 0], [-400, 93], [-462, 169], [-560, 200]], { width: 26, height: 16, peaks: 4 });       // 矮人主矿脉
+addRidge([[470, 156], [412, 98], [388, 0], [408, -52]], { width: 26, height: 14, peaks: 3 });            // 精灵东山
+addRidge([[-45, 391], [17, 371], [100, 387], [162, 478]], { width: 24, height: 15, peaks: 3 });          // 恶魔火山脊
+addRidge([[-180, -560], [-169, -658], [-103, -738], [-49, -733]], { width: 26, height: 16, peaks: 4 }); // 巨龙远雪峰
+addRidge([[75, -430], [29, -398], [-30, -388], [-76, -397]], { width: 24, height: 13, peaks: 3 });      // 巨龙东雪峰
 
 const groundTex = buildGroundTexture();
 const terrainInfo = buildTerrain(scene, groundTex.tex);
@@ -179,7 +186,7 @@ function frame(now) {
   updateCamera(dt);
   const p = plane.state.pos;
   rig.follow(p.x, p.z, dt);
-  world.mgr.update(p.x, p.z, dt, simT, simT);
+  world.mgr.update(p.x, p.z, dt, simT, simT, plane.state.yaw);
   water.update(simT);
   ribbons.update(simT);
   world.updateDragons(simT, dt);

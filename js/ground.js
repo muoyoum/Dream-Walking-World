@@ -138,9 +138,24 @@ export const HUMAN_RIVER_CTRL = {
   pts: [[165, -130], [205, -60], [235, 10], [266, 46]],
   widths: [9, 2.5],
 };
-// 点到人类河曲线的距离（24 段折线逼近），供聚落摆放避让河道
-export function distToHumanRiver(x, z) {
-  const [p0, p1, p2, p3] = HUMAN_RIVER_CTRL.pts;
+// 人类城南河：西南丘陵泉眼绕村舍汇入南侧岸线
+export const HUMAN_SOUTH_RIVER_CTRL = {
+  pts: [[157, 132], [109, 156], [60, 164], [14, 164]],
+  widths: [9, 2.5],
+};
+// 矮人河：矿脉南坡融水，止于西南岸线
+export const DWARF_RIVER_CTRL = {
+  pts: [[-517, 159], [-560, 155], [-598, 140], [-606, 134]],
+  widths: [9, 2.5],
+};
+// 巨龙河：雪峰融水沿东坡南下
+export const DRAGON_RIVER_CTRL = {
+  pts: [[-165, -465], [-162, -494], [-158, -505], [-150, -521]],
+  widths: [9, 2.5],
+};
+// 点到贝塞尔河曲线的距离（24 段折线逼近），供聚落摆放避让河道
+function distToBezier(ctrl, x, z) {
+  const [p0, p1, p2, p3] = ctrl;
   const bez = (a, b, c, d, t) => {
     const u = 1 - t;
     return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
@@ -158,6 +173,10 @@ export function distToHumanRiver(x, z) {
   }
   return best;
 }
+export const distToHumanRiver = (x, z) => distToBezier(HUMAN_RIVER_CTRL.pts, x, z);
+export const distToHumanSouthRiver = (x, z) => distToBezier(HUMAN_SOUTH_RIVER_CTRL.pts, x, z);
+export const distToDwarfRiver = (x, z) => distToBezier(DWARF_RIVER_CTRL.pts, x, z);
+export const distToDragonRiver = (x, z) => distToBezier(DRAGON_RIVER_CTRL.pts, x, z);
 
 // ---------------- 印刷 ----------------
 function paintSea(ctx, S, rng) {
@@ -192,6 +211,16 @@ function paintGroundDetails(ctx, S, d, rng) {
   tracePath(ctx, d.pts, S);
   ctx.clip();
   const px = (x) => x + S / 2, py = (z) => S / 2 - z;
+  // 河流印刷双写（深蓝宽床 + 浅蓝窄流，与 water.js ribbon 同源；轮廓 clip 已在函数入口生效）
+  const paintRiver = (ctrl) => {
+    const cp = ctrl.pts;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(px(cp[0][0]), py(cp[0][1]));
+    ctx.bezierCurveTo(px(cp[1][0]), py(cp[1][1]), px(cp[2][0]), py(cp[2][1]), px(cp[3][0]), py(cp[3][1]));
+    ctx.strokeStyle = 'rgba(120,168,186,0.85)'; ctx.lineWidth = ctrl.widths[0]; ctx.stroke();
+    ctx.strokeStyle = 'rgba(235,248,250,0.75)'; ctx.lineWidth = ctrl.widths[1]; ctx.stroke();
+  };
   // 通用细密纸纹斑点（1-2px，低对比，远看只是质感）
   function flecks(n, colors, rmax = 2.2) {
     for (let i = 0; i < n; i++) {
@@ -242,6 +271,7 @@ function paintGroundDetails(ctx, S, d, rng) {
     ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(120,168,186,0.85)'; ctx.lineWidth = HUMAN_RIVER_CTRL.widths[0]; humanRiverPath(); ctx.stroke();
     ctx.strokeStyle = 'rgba(235,248,250,0.75)'; ctx.lineWidth = HUMAN_RIVER_CTRL.widths[1]; humanRiverPath(); ctx.stroke();
+    paintRiver(HUMAN_SOUTH_RIVER_CTRL);
   } else if (d.id === 'dwarf') {
     flecks(1100, ['rgba(70,48,34,0.3)', 'rgba(255,240,220,0.16)'], 1.8);
     flects_gems();
@@ -262,6 +292,7 @@ function paintGroundDetails(ctx, S, d, rng) {
       ctx.quadraticCurveTo(px(d.center[0]), py(d.center[1] + off * 0.4), px(d.center[0] + 170), py(d.center[1] + off * 1.2));
       ctx.stroke();
     }
+    paintRiver(DWARF_RIVER_CTRL);
   } else if (d.id === 'elf') {
     flecks(1200, ['rgba(58,88,48,0.32)', 'rgba(180,143,208,0.35)', 'rgba(232,214,136,0.3)'], 1.6);
     // 溪流（从东高山向西入海）
@@ -315,6 +346,7 @@ function paintGroundDetails(ctx, S, d, rng) {
       if (!inPoly(x, z, d.pts)) continue;
       ctx.beginPath(); ctx.arc(px(x), py(z), 2 + rng() * 4.5, 0, Math.PI * 2); ctx.fill();
     }
+    paintRiver(DRAGON_RIVER_CTRL);
   }
   ctx.restore();
 }
