@@ -1,7 +1,7 @@
 // 单张印刷地面：五大陆有机轮廓、海峡岛屿、道路河流、熔岩河（严格裁剪在恶魔大陆内）
 import * as THREE from '../vendor/three.module.js';
 import { GRADIENT_MAP, makeCanvas } from './paper.js';
-import { mulberry32, rrange, WORLD_B } from './rng.js';
+import { mulberry32, rrange, wrapDelta, clamp } from './rng.js';
 
 export const SEA_HEX = '#7f9ea6';
 export const REGION_DEFS = [
@@ -19,17 +19,56 @@ export const REGION_DEFS = [
 const byId = Object.fromEntries(REGION_DEFS.map(d => [d.id, d]));
 
 // 有机大陆轮廓：多频正弦扰动的径向多边形
+const phaseCache = new Map();
+function blobPhases(seed) {
+  let p = phaseCache.get(seed);
+  if (!p) {
+    const rng = mulberry32(seed);
+    p = { ph1: rng() * 7, ph2: rng() * 9, ph3: rng() * 11 };
+    phaseCache.set(seed, p);
+  }
+  return p;
+}
+function blobRadial(p, a) {
+  return 1 + 0.10 * Math.sin(a * 3 + p.ph1) + 0.065 * Math.sin(a * 5 + p.ph2)
+    + 0.04 * Math.sin(a * 9 + p.ph3);
+}
 function blobPoints(cx, cz, r, seed, n = 64) {
-  const rng = mulberry32(seed);
-  const ph1 = rng() * 7, ph2 = rng() * 9, ph3 = rng() * 11;
+  const p = blobPhases(seed);
   const pts = [];
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
-    const k = 1 + 0.10 * Math.sin(a * 3 + ph1) + 0.065 * Math.sin(a * 5 + ph2)
-      + 0.04 * Math.sin(a * 9 + ph3);
+    const k = blobRadial(p, a);
     pts.push([cx + Math.cos(a) * r * k, cz + Math.sin(a) * r * k]);
   }
   return pts;
+}
+
+// 同源解析轮廓（与 blobPoints 同相位）：返回点在轮廓内的羽化因子 1(陆地)→0(海)
+// 距离走环形世界 wrapDelta，保证 x→x±1920 结果恒等
+export function blobFactor(cx, cz, r, seed, x, z, feather = 20) {
+  const dx = wrapDelta(x, cx), dz = wrapDelta(z, cz);
+  const dist = Math.hypot(dx, dz);
+  const rb = r * blobRadial(blobPhases(seed), Math.atan2(dz, dx));
+  const t = clamp((dist - (rb - feather)) / (2 * feather), 0, 1);
+  return 1 - t * t * (3 - 2 * t);
+}
+
+// 全域陆地 mask：五大陆 + 12 岛屿取最大
+export function landMaskAt(x, z, feather = 20) {
+  let m = 0;
+  for (const d of REGION_DEFS) {
+    m = Math.max(m, blobFactor(d.center[0], d.center[1], d.r, d.id.length * 137 + 11, x, z, feather));
+  }
+  for (let i = 0; i < islands.length; i++) {
+    const isl = islands[i];
+    m = Math.max(m, blobFactor(isl.x, isl.z, isl.r, 900 + i, x, z, feather * 0.6));
+  }
+  return m;
+}
+
+export function ensureBlobPoints() {
+  for (const d of REGION_DEFS) if (!d.pts) d.pts = blobPoints(d.center[0], d.center[1], d.r, d.id.length * 137 + 11);
 }
 
 function tracePath(ctx, pts, S) {
@@ -82,6 +121,18 @@ export function sampleIsland(rng, idx) {
   return [isl.x + Math.cos(a) * rr, isl.z + Math.sin(a) * rr];
 }
 export { islands };
+
+// 河流 / 熔岩贝塞尔控制点（世界坐标 [x,z]，与印刷同源，供 3D ribbon 复用）
+// 精灵区中心 (560,0)
+export const RIVER_CTRL = {
+  pts: [[760, -180], [620, -60], [520, 90], [330, 120]],
+  widths: [10, 2.5],
+};
+// 恶魔区中心 (0,560)
+export const LAVA_CTRL = {
+  pts: [[-180, 400], [-60, 480], [-120, 620], [40, 740]],
+  widths: [18, 10, 3.5],
+};
 
 // ---------------- 印刷 ----------------
 function paintSea(ctx, S, rng) {
@@ -180,14 +231,14 @@ function paintGroundDetails(ctx, S, d, rng) {
     flecks(1200, ['rgba(58,88,48,0.32)', 'rgba(180,143,208,0.35)', 'rgba(232,214,136,0.3)'], 1.6);
     // 溪流（从东高山向西入海）
     ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(120,168,186,0.85)'; ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.moveTo(px(d.center[0] + 200), py(d.center[1] - 180));
-    ctx.bezierCurveTo(px(d.center[0] + 60), py(d.center[1] - 60), px(d.center[0] - 40), py(d.center[1] + 90),
-      px(d.center[0] - 230), py(d.center[1] + 120));
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(235,248,250,0.75)'; ctx.lineWidth = 2.5;
-    ctx.stroke();
+    const rp = RIVER_CTRL.pts;
+    const riverPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(px(rp[0][0]), py(rp[0][1]));
+      ctx.bezierCurveTo(px(rp[1][0]), py(rp[1][1]), px(rp[2][0]), py(rp[2][1]), px(rp[3][0]), py(rp[3][1]));
+    };
+    ctx.strokeStyle = 'rgba(120,168,186,0.85)'; ctx.lineWidth = RIVER_CTRL.widths[0]; riverPath(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(235,248,250,0.75)'; ctx.lineWidth = RIVER_CTRL.widths[1]; riverPath(); ctx.stroke();
   } else if (d.id === 'demon') {
     // 干裂细缝：短而细
     ctx.strokeStyle = 'rgba(24,14,30,0.5)'; ctx.lineWidth = 1.2;
@@ -202,17 +253,17 @@ function paintGroundDetails(ctx, S, d, rng) {
       ctx.stroke();
     }
     // 熔岩河：裁剪在大陆轮廓内的缠绕橙带
+    const lp = LAVA_CTRL.pts;
     const lava = () => {
       ctx.beginPath();
-      ctx.moveTo(px(d.center[0] - 180), py(d.center[1] - 160));
-      ctx.bezierCurveTo(px(d.center[0] - 60), py(d.center[1] - 80), px(d.center[0] - 120), py(d.center[1] + 60),
-        px(d.center[0] + 40), py(d.center[1] + 180));
+      ctx.moveTo(px(lp[0][0]), py(lp[0][1]));
+      ctx.bezierCurveTo(px(lp[1][0]), py(lp[1][1]), px(lp[2][0]), py(lp[2][1]), px(lp[3][0]), py(lp[3][1]));
       ctx.stroke();
     };
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#7a2410'; ctx.lineWidth = 18; lava();
-    ctx.strokeStyle = '#ff6a1a'; ctx.lineWidth = 10; lava();
-    ctx.strokeStyle = '#ffd07a'; ctx.lineWidth = 3.5; lava();
+    ctx.strokeStyle = '#7a2410'; ctx.lineWidth = LAVA_CTRL.widths[0]; lava();
+    ctx.strokeStyle = '#ff6a1a'; ctx.lineWidth = LAVA_CTRL.widths[1]; lava();
+    ctx.strokeStyle = '#ffd07a'; ctx.lineWidth = LAVA_CTRL.widths[2]; lava();
   } else if (d.id === 'dragon') {
     // 石板细裂纹
     ctx.strokeStyle = 'rgba(52,44,56,0.34)'; ctx.lineWidth = 1.2;
@@ -249,13 +300,14 @@ function paintRoads(ctx, S) {
   ctx.setLineDash([]);
 }
 
-export function buildGround(scene) {
+// 只产印刷纹理（地形网格由 terrain.js 负责位移）
+export function buildGroundTexture() {
   const S = 2048;
   const [canvas, ctx] = makeCanvas(S, S);
   const rng = mulberry32(20261206);
 
   // 轮廓生成（同时供 regionAt 使用）
-  for (const d of REGION_DEFS) d.pts = blobPoints(d.center[0], d.center[1], d.r, d.id.length * 137 + 11);
+  ensureBlobPoints();
 
   paintSea(ctx, S, rng);
 
@@ -289,20 +341,31 @@ export function buildGround(scene) {
   tex.flipY = false;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: GRADIENT_MAP });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(S, S), mat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
+  return { canvas, tex, S };
+}
 
-  // 外围海纸：同色仅下沉，避免低角度接缝暗带
+// 外围海纸：同色下沉到地形海床之下，只填补 2048 地形之外的环形背景
+export function buildOuterSea(scene, y = -1.3) {
   const outer = new THREE.Mesh(
-    new THREE.PlaneGeometry(S * 1.5, S * 1.5),
+    new THREE.PlaneGeometry(2048 * 1.5, 2048 * 1.5),
     new THREE.MeshToonMaterial({ color: new THREE.Color(SEA_HEX), gradientMap: GRADIENT_MAP })
   );
   outer.rotation.x = -Math.PI / 2;
-  outer.position.y = -0.05;
+  outer.position.y = y;
   scene.add(outer);
+  return outer;
+}
 
+// 兼容包装：平面印刷地面（3D 改造前的旧路径，测试/回滚用）
+export function buildGround(scene) {
+  const { canvas, tex, S } = buildGroundTexture();
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(S, S),
+    new THREE.MeshToonMaterial({ map: tex, gradientMap: GRADIENT_MAP })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+  buildOuterSea(scene, -0.05);
   return { canvas, ground, tex };
 }

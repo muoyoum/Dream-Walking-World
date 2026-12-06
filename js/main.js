@@ -1,7 +1,8 @@
 // 梦行世界 · 纸艺航行 —— 入口 / 主循环 / HUD / 调试钩子
 import * as THREE from '../vendor/three.module.js';
 import { buildRig } from './rig.js';
-import { buildGround, REGION_DEFS, islands, regionAt } from './ground.js';
+import { buildGroundTexture, REGION_DEFS, islands, regionAt } from './ground.js';
+import { buildTerrain, heightAt } from './terrain.js';
 import { buildRegions } from './regions.js';
 import { buildFx } from './fx.js';
 import { buildPlane } from './plane.js';
@@ -13,7 +14,8 @@ const app = document.getElementById('app');
 const rig = buildRig(app);
 const { scene, camera, renderer } = rig;
 
-buildGround(scene);
+const groundTex = buildGroundTexture();
+const terrainInfo = buildTerrain(scene, groundTex.tex);
 const world = buildRegions(scene);
 const fx = buildFx(scene);
 const plane = buildPlane();
@@ -199,6 +201,7 @@ window.__papercraft = {
   scene, camera, renderer,
   plane, interact, fx, audio,
   mgr: world.mgr,
+  terrain: { heightAt, info: terrainInfo },
   goto(x, z, y = 26) {
     plane.state.pos.set(wrap(x), y, wrap(z));
     plane.applyTransform();
