@@ -178,6 +178,18 @@ export const distToHumanSouthRiver = (x, z) => distToBezier(HUMAN_SOUTH_RIVER_CT
 export const distToDwarfRiver = (x, z) => distToBezier(DWARF_RIVER_CTRL.pts, x, z);
 export const distToDragonRiver = (x, z) => distToBezier(DRAGON_RIVER_CTRL.pts, x, z);
 
+// 贝塞尔河曲线采样：返回 t 处中心点与流向角 ang（atan2(tz,tx)），供桥梁垂直跨河定位
+export function bezierSample(ctrlPts, t) {
+  const [p0, p1, p2, p3] = ctrlPts;
+  const u = 1 - t;
+  const b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+  const x = b0 * p0[0] + b1 * p1[0] + b2 * p2[0] + b3 * p3[0];
+  const z = b0 * p0[1] + b1 * p1[1] + b2 * p2[1] + b3 * p3[1];
+  const tx = 3 * u * u * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0]);
+  const tz = 3 * u * u * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1]);
+  return { x, z, ang: Math.atan2(tz, tx) };
+}
+
 // ---------------- 印刷 ----------------
 function paintSea(ctx, S, rng) {
   ctx.fillStyle = SEA_HEX;

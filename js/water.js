@@ -80,7 +80,7 @@ export function buildWater(scene) {
 
   // ---------------- 海岸泡沫（单 InstancedMesh，≤360，只在岸线 mask 带内） ----------------
   const MAX_FOAM = 360;
-  const foamGeo = new THREE.ConeGeometry(1, 1, 5);
+  const foamGeo = new THREE.ConeGeometry(1, 1, 4);
   // 专用材质（不走 toon 缓存）：软泡沫不写深度，避免在岸坡上凿出硬边
   const foamMat = new THREE.MeshToonMaterial({ color: 0xf4f0e6, gradientMap: GRADIENT_MAP });
   foamMat.depthWrite = false;
@@ -182,7 +182,7 @@ function flowTexture(kind) {
 
 // ctrlPts：4 个 [x,z] 贝塞尔控制点；返回贴合地形的水平三角带 mesh
 // taperStart：起始端在该比例内宽度由 0 平滑展到全宽（河流源头消硬截面）
-function buildRibbon(ctrlPts, width, material, { segments = 48, yLift = 0.18, uvRepeat = 10, taperStart = 0 } = {}) {
+function buildRibbon(ctrlPts, width, material, { segments = 36, yLift = 0.18, uvRepeat = 10, taperStart = 0 } = {}) {
   const curve = new THREE.CubicBezierCurve3(
     new THREE.Vector3(ctrlPts[0][0], 0, ctrlPts[0][1]),
     new THREE.Vector3(ctrlPts[1][0], 0, ctrlPts[1][1]),

@@ -7,12 +7,14 @@ import {
 import {
   REGION_DEFS, sampleInRegion, sampleIsland, islands, regionAt,
   distToHumanRiver, distToHumanSouthRiver, distToDwarfRiver, distToDragonRiver,
+  bezierSample, HUMAN_RIVER_CTRL, HUMAN_SOUTH_RIVER_CTRL,
 } from './ground.js';
 import { distToAnyRidge } from './terrain.js';
 import { mulberry32, rrange, rpick, clamp, wrap } from './rng.js';
 import {
   foldTree, foldPalm, foldRock, foldWell, foldBarrel, foldCart,
   foldHut, foldLighthouse, foldPuppet, foldCastle,
+  foldCottage, foldLamp, foldArchBridge, foldStoneBridge,
 } from './folds.js';
 
 // ============ 轮廓 Shape ============
@@ -685,17 +687,35 @@ function buildRegion(mgr, rng, id, emitters) {
       occupied.push([x, z]);
     };
     let hseed = 200;
-    for (const [rr, nn] of [[38, 8], [56, 12], [76, 16], [98, 18], [122, 20]]) {
+    for (const [rr, nn] of [[38, 8], [56, 12], [76, 16], [98, 18], [122, 18]]) {
       for (let i = 0; i < nn; i++) {
         const a = (i / nn) * Math.PI * 2 + rr * 0.013;
         const jr = rr + (rng() - 0.5) * 9;
         tryHouse(d[0] + Math.cos(a) * jr, d[1] + Math.sin(a) * jr, hseed++);
       }
     }
-    // 镇外村舍遍山遍地：压平区(r160)外的缓坡上成对小村落，覆盖全域方位，避让两河/两脊/城堡
-    scatter(mgr, rng, id, 30, 14, (x, z) =>
-      placeGroup(() => buildTownHouse(rng), x, z, 0.82, 5.5, (x * 7 | 0) + 13, rng() * 6.28),
+    // 镇外村舍遍山遍地：压平区(r160)外的缓坡上成对小村落，每三处混一间茅草村舍拉开高低错落
+    scatter(mgr, rng, id, 30, 14, (x, z, i) =>
+      i % 3 === 0
+        ? hingeGroup(mgr, x, z, foldCottage, { shadowR: 4.5, seed: (x * 7 | 0) + 13, size: 0.82 })
+        : placeGroup(() => buildTownHouse(rng), x, z, 0.82, 5.5, (x * 7 | 0) + 13, rng() * 6.28),
     2, 132, avoidAll);
+    // 跨河桥：贝塞尔中心线定位，yaw=流向角时桥长轴恰垂直水流；拱桥在城东河，两座平石桥分跨两河
+    [
+      [HUMAN_RIVER_CTRL, 0.5, foldArchBridge, 6.2],
+      [HUMAN_RIVER_CTRL, 0.82, foldStoneBridge, 7],
+      [HUMAN_SOUTH_RIVER_CTRL, 0.45, foldStoneBridge, 7],
+    ].forEach(([ctrl, t, builder, sr], k) => {
+      const s = bezierSample(ctrl.pts, t);
+      hingeGroup(mgr, s.x, s.z, builder, { shadowR: sr, seed: 6100 + k, size: 1, yaw: s.ang });
+    });
+    // 环城路灯：内外排屋环之间一圈暖光街灯，灯臂切向排列，落不上河道/山脊才放
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2 + 0.26;
+      const lx = ccx + Math.cos(a) * 110, lz = ccz + Math.sin(a) * 110;
+      if (regionAt(lx, lz) === id && !avoidAll(lx, lz))
+        hingeGroup(mgr, lx, lz, foldLamp, { shadowR: 1.6, seed: 5100 + k, size: 0.5, yaw: a + Math.PI / 2 });
+    }
     // 集市场棚：广场四棚 + 街巷散棚
     scatter(mgr, rng, id, 8, 9, (x, z) =>
       placeGroup(() => buildMarketStall(rng), x, z, 0.6, 3.4, (x | 0) + 29, rng() * 6.28),
@@ -703,15 +723,18 @@ function buildRegion(mgr, rng, id, emitters) {
     // 石井（3D 折叠：八棱柱井圈 + 两柱 + V 折亭顶，去 billboard）
     scatter(mgr, rng, id, 5, 18, (x, z) =>
       hingeGroup(mgr, x, z, foldWell, { shadowR: 2.8, seed: x | 0, size: 0.55 }), 1, 0, avoidAll);
-    // 镇民（低模折纸人偶，四肢缓摆；沿用四配色）
-    scatter(mgr, rng, id, 72, 7, (x, z, i) =>
+    // 镇民（低模折纸人偶，四肢缓摆；沿用四配色），加密让街面处处有人气
+    scatter(mgr, rng, id, 78, 6.5, (x, z, i) =>
       hingeGroup(mgr, x, z, () => foldPuppet({ ...FIGURE_CONF.human[i % 4], phase: i * 1.7 }),
         { shadowR: 2, seed: i + 3, size: 0.5 }), 4, 0, avoidAll);
     // 树木退到镇外缘，框住城镇不堵街（三尺寸桶折叠树，替代十字卡）
     scatter(mgr, rng, id, 26, 11, (x, z, i) =>
       hingeGroup(mgr, x, z, () => foldTree(i % 3), { shadowR: 3.6, seed: x | 0, size: 0.7 }), 1, 150, avoidAll);
+    // 镇外丛林：r150 外成团小树林（每簇 3 棵），填遍野地空隙
+    scatter(mgr, rng, id, 9, 13, (x, z, i) =>
+      hingeGroup(mgr, x, z, () => foldTree(i % 3), { shadowR: 3.6, seed: (x | 0) + 41, size: 0.7 }), 3, 150, avoidAll);
     // 桶车杂物（真 3D，四面可读）
-    scatter(mgr, rng, id, 26, 6, (x, z, i) =>
+    scatter(mgr, rng, id, 28, 6, (x, z, i) =>
       hingeGroup(mgr, x, z, i % 2 ? foldCart : foldBarrel,
         { shadowR: 2, seed: x | 0, size: 0.5 }), 3, 0, avoidAll);
     // 中心广场：石井居中，内外两圈市棚围合，折纸镇民与桶车填满街面
@@ -733,25 +756,25 @@ function buildRegion(mgr, rng, id, emitters) {
         k ? foldCart : foldBarrel, { shadowR: 2, seed: 800 + k, size: 0.5 }));
   } else if (id === 'dwarf') {
     const avoidD = (x, z) => distToDwarfRiver(x, z) < 9.5 || distToAnyRidge(x, z) < 18;
-    scatter(mgr, rng, id, 22, 22, (x, z) =>
+    scatter(mgr, rng, id, 28, 20, (x, z) =>
       hingeCard(mgr, x, z, blobShape(17, 13, (x * 17 | 0) & 65535), TEX.mountain,
         { shadowR: 8.5, size: 0.9, seed: x | 0 }), 1, 0, avoidD);
-    scatter(mgr, rng, id, 10, 20, (x, z) =>
+    scatter(mgr, rng, id, 13, 18, (x, z) =>
       hingeCard(mgr, x, z, rectShape(11, 9), TEX.mine, { shadowR: 6, size: 0.8, seed: x | 0, billboard: true }), 1, 0, avoidD);
-    scatter(mgr, rng, id, 6, 24, (x, z) => {
+    scatter(mgr, rng, id, 8, 22, (x, z) => {
       hingeCard(mgr, x, z, rectShape(8, 9), TEX.forge, { shadowR: 5, size: 0.8, seed: x | 0, emissive: 0x552000, emissiveIntensity: 0.6, billboard: true });
       emitters.smoke.push({ x, z, h: 10 });
       emitters.embers.push({ x, z, h: 4 });
     }, 1, 0, avoidD);
-    scatter(mgr, rng, id, 18, 11, (x, z) =>
+    scatter(mgr, rng, id, 24, 10, (x, z) =>
       hingeCard(mgr, x, z, rectShape(5, 3.8), TEX.cart, { shadowR: 2.8, seed: x | 0, billboard: true }), 1, 0, avoidD);
-    scatter(mgr, rng, id, 32, 9, (x, z) =>
+    scatter(mgr, rng, id, 42, 8, (x, z) =>
       hingeCard(mgr, x, z, blobShape(4.6, 5.8, (x * 23 | 0) & 65535), TEX.crystal,
         { shadowR: 2.6, seed: x | 0, emissive: 0x2a1a40, emissiveIntensity: 0.7 }), 1, 0, avoidD);
-    scatter(mgr, rng, id, 56, 7, (x, z, i) =>
+    scatter(mgr, rng, id, 72, 6.5, (x, z, i) =>
       hingeCard(mgr, x, z, figShape, figureTexture('dwarf', i % 2),
         { cross: true, transparent: true, alphaTest: 0.4, shadowR: 2, seed: i + 5, sway: 0.3 }), 4, 0, avoidD);
-    scatter(mgr, rng, id, 52, 8, (x, z) =>
+    scatter(mgr, rng, id, 66, 7.5, (x, z) =>
       hingeCard(mgr, x, z, blobShape(4.4, 3.8, (x * 29 | 0) & 65535), TEX.rock, { shadowR: 2.6, seed: x | 0 }), 1, 0, avoidD);
     // 中心矿场群落
     [-2.3, -0.9, 2.4, 0.8].forEach((a, k) =>
@@ -763,7 +786,7 @@ function buildRegion(mgr, rng, id, emitters) {
     ring(44, 2.9, blobShape(4.4, 3.8, 32339), TEX.rock, { shadowR: 2.6 });
   } else if (id === 'elf') {
     const avoidE = (x, z) => distToAnyRidge(x, z) < 18;
-    scatter(mgr, rng, id, 34, 13, (x, z) =>
+    scatter(mgr, rng, id, 46, 11, (x, z) =>
       hingeCard(mgr, x, z, blobShape(6, 9, (x * 37 | 0) & 65535), TEX.tree,
         { cross: true, shadowR: 3.6, sway: 1.8, size: 0.7, seed: x | 0 }), 1, 0, avoidE);
     // 瀑布两张层叠立绘
@@ -772,18 +795,18 @@ function buildRegion(mgr, rng, id, emitters) {
       hingeCard(mgr, d[0] + 150 - i * 14, d[1] - 130 + i * 10, rectShape(7, 14 - i * 2), TEX.waterfall,
         { shadowR: 3.4, yaw: 0.6, seed: i + 21, emissive: 0x183038, emissiveIntensity: 0.5 });
     }
-    scatter(mgr, rng, id, 38, 8, (x, z, i) =>
+    scatter(mgr, rng, id, 50, 7, (x, z, i) =>
       hingeCard(mgr, x, z, figShape, figureTexture('elf', i % 2),
         { cross: true, transparent: true, alphaTest: 0.4, shadowR: 2, seed: i + 7, sway: 0.5 }), 3, 0, avoidE);
-    scatter(mgr, rng, id, 18, 10, (x, z, i) => {
+    scatter(mgr, rng, id, 24, 9, (x, z, i) => {
       const t = i % 3;
       hingeCard(mgr, x, z, animalShape(5.4, 4.4), [TEX.deer, TEX.fox, TEX.owl][t],
         { cross: t !== 2, transparent: false, shadowR: 2.8, seed: i + 9, sway: t === 2 ? 0.8 : 0 });
     }, 1, 0, avoidE);
-    scatter(mgr, rng, id, 46, 6, (x, z) =>
+    scatter(mgr, rng, id, 60, 5.5, (x, z) =>
       hingeCard(mgr, x, z, blobShape(2.8, 3.4, (x * 41 | 0) & 65535), rng() > 0.5 ? TEX.flower : TEX.mushroom,
         { shadowR: 1.6, seed: x | 0, emissive: 0x3a2a10, emissiveIntensity: 0.5 }), 4, 0, avoidE);
-    scatter(mgr, rng, id, 30, 7, (x, z) =>
+    scatter(mgr, rng, id, 40, 6.5, (x, z) =>
       hingeCard(mgr, x, z, blobShape(4, 3.6, (x * 43 | 0) & 65535), TEX.bush,
         { shadowR: 2.2, sway: 1.2, seed: x | 0 }), 3, 0, avoidE);
     // 中心林间空地群落：四棵大树围合，精灵在对角，花草点地
@@ -799,25 +822,25 @@ function buildRegion(mgr, rng, id, emitters) {
     for (let i = 0; i < 12; i++) { const [x, z] = sampleInRegion(rng, id, 0.8); emitters.magic.push({ x, z, h: 3 }); }
   } else if (id === 'demon') {
     const avoidM = (x, z) => distToAnyRidge(x, z) < 18;
-    scatter(mgr, rng, id, 9, 36, (x, z) => {
+    scatter(mgr, rng, id, 11, 32, (x, z) => {
       hingeCard(mgr, x, z, rectShape(16, 12), TEX.volcano,
         { shadowR: 8, size: 0.95, seed: x | 0, emissive: 0x661a00, emissiveIntensity: 0.8 });
       emitters.smoke.push({ x, z, h: 12 });
       emitters.embers.push({ x, z, h: 6 });
     }, 1, 0, avoidM);
-    scatter(mgr, rng, id, 32, 10, (x, z) =>
+    scatter(mgr, rng, id, 42, 9, (x, z) =>
       hingeCard(mgr, x, z, blobShape(5.6, 9, (x * 47 | 0) & 65535), TEX.dead,
         { cross: true, shadowR: 3, sway: 1.0, seed: x | 0 }), 1, 0, avoidM);
-    scatter(mgr, rng, id, 40, 8, (x, z) =>
+    scatter(mgr, rng, id, 52, 7, (x, z) =>
       hingeCard(mgr, x, z, figShape, figureTexture('skeleton'),
         { cross: true, transparent: true, alphaTest: 0.4, shadowR: 2, seed: x | 0, sway: 0.3 }), 4, 0, avoidM);
-    scatter(mgr, rng, id, 28, 9, (x, z) =>
+    scatter(mgr, rng, id, 36, 8, (x, z) =>
       hingeCard(mgr, x, z, figShape, figureTexture('demon'),
         { cross: true, transparent: true, alphaTest: 0.4, shadowR: 2.2, size: 0.72, seed: x | 0, sway: 0.5 }), 3, 0, avoidM);
-    scatter(mgr, rng, id, 22, 9, (x, z) =>
+    scatter(mgr, rng, id, 28, 8, (x, z) =>
       hingeCard(mgr, x, z, figShape, figureTexture('ghost'),
         { cross: true, transparent: true, alphaTest: 0.12, shadowR: 2, seed: x | 0, sway: 1.2 }), 3, 0, avoidM);
-    scatter(mgr, rng, id, 52, 8, (x, z) =>
+    scatter(mgr, rng, id, 66, 7, (x, z) =>
       hingeCard(mgr, x, z, blobShape(4.4, 4, (x * 53 | 0) & 65535), TEX.obsidian, { shadowR: 2.6, seed: x | 0 }), 1, 0, avoidM);
     // 中心祭坛群落
     [-2.3, -0.9, 2.4, 0.8].forEach(a =>
@@ -831,27 +854,27 @@ function buildRegion(mgr, rng, id, emitters) {
     ring(46, 2.9, blobShape(5.6, 9, 34338), TEX.dead, { cross: true, shadowR: 3, sway: 1.0 });
   } else if (id === 'dragon') {
     const avoidR = (x, z) => distToDragonRiver(x, z) < 9.5 || distToAnyRidge(x, z) < 18;
-    scatter(mgr, rng, id, 24, 22, (x, z) =>
+    scatter(mgr, rng, id, 30, 20, (x, z) =>
       hingeCard(mgr, x, z, blobShape(16, 13, (x * 59 | 0) & 65535), TEX.snowpeak,
         { shadowR: 8, size: 0.9, seed: x | 0 }), 1, 0, avoidR);
-    scatter(mgr, rng, id, 54, 10, (x, z) =>
+    scatter(mgr, rng, id, 72, 9, (x, z) =>
       hingeCard(mgr, x, z, blobShape(5, 8, (x * 61 | 0) & 65535), TEX.pine,
         { cross: true, shadowR: 3, sway: 1.1, seed: x | 0 }), 1, 0, avoidR);
-    scatter(mgr, rng, id, 15, 16, (x, z) =>
+    scatter(mgr, rng, id, 20, 14, (x, z) =>
       hingeCard(mgr, x, z, rectShape(8, 8), TEX.tent, { shadowR: 4.4, size: 0.72, seed: x | 0 }), 1, 0, avoidR);
-    scatter(mgr, rng, id, 5, 26, (x, z) =>
+    scatter(mgr, rng, id, 6, 24, (x, z) =>
       hingeCard(mgr, x, z, rectShape(4.4, 11), TEX.tower, { shadowR: 3.2, size: 0.85, seed: x | 0, billboard: true }), 1, 0, avoidR);
-    scatter(mgr, rng, id, 12, 13, (x, z) =>
+    scatter(mgr, rng, id, 16, 12, (x, z) =>
       hingeCard(mgr, x, z, rectShape(3, 7), TEX.banner, { shadowR: 2, sway: 1.6, seed: x | 0, billboard: true }), 1, 0, avoidR);
-    scatter(mgr, rng, id, 38, 8, (x, z, i) =>
+    scatter(mgr, rng, id, 50, 7, (x, z, i) =>
       hingeCard(mgr, x, z, figShape, figureTexture('orc', i % 2),
         { cross: true, transparent: true, alphaTest: 0.4, shadowR: 2.1, seed: i + 11, sway: 0.3 }), 4, 0, avoidR);
-    scatter(mgr, rng, id, 10, 14, (x, z) => {
+    scatter(mgr, rng, id, 13, 13, (x, z) => {
       hingeCard(mgr, x, z, rectShape(4, 3.6), TEX.campfire,
         { shadowR: 2.4, seed: x | 0, emissive: 0x8a3000, emissiveIntensity: 0.9, billboard: true });
       emitters.smoke.push({ x, z, h: 4 });
     }, 1, 0, avoidR);
-    scatter(mgr, rng, id, 48, 8, (x, z) =>
+    scatter(mgr, rng, id, 62, 7, (x, z) =>
       hingeCard(mgr, x, z, blobShape(4, 3.4, (x * 67 | 0) & 65535), TEX.rock, { shadowR: 2.4, seed: x | 0 }), 1, 0, avoidR);
     // 中心部落群落
     [-2.3, -0.9, 2.4, 0.8].forEach((a, k) =>
@@ -882,12 +905,12 @@ export function buildRegions(scene) {
   // 岛屿：3D 折叠棕榈、小屋、礁石、一座灯塔（位置/种子与旧立绘一致）
   islands.forEach((isl, idx) => {
     const r = mulberry32(3100 + idx);
-    const trees = 2 + (idx % 2);
+    const trees = 3 + (idx % 2);
     for (let i = 0; i < trees; i++) {
       const [x, z] = sampleIsland(r, idx);
       hingeGroup(mgr, x, z, foldPalm, { shadowR: 2.6, seed: idx * 10 + i, size: 0.6 });
     }
-    if (idx % 3 === 1) {
+    if (idx % 3 !== 0) {
       const [x, z] = sampleIsland(r, idx);
       hingeGroup(mgr, x, z, foldHut, { shadowR: 3, seed: idx + 90, size: 0.6 });
     }

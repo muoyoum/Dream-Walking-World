@@ -236,6 +236,78 @@ export function foldLighthouse() {
   return g; // 5 mesh
 }
 
+// 茅草村舍：矮墙 + 大坡度四棱草顶 + 烟囱/暖窗，与高层排屋形成高低错落（5 mesh）
+export function foldCottage() {
+  const g = group();
+  const body = fm(taperedBox(4.8, 4.4, 4.4, 4.0, 3.4), '#e3d3ac');
+  g.add(body);
+  const roof = fm(pyramidFold(5.8, 5.4, 2.7), '#a8603c');
+  roof.position.y = 3.25; g.add(roof);
+  const door = fm(boxFold(1.05, 1.9, 0.14), '#5a3f2a');
+  door.position.set(0, 0.95, 2.22); g.add(door);
+  const chimney = fm(boxFold(0.7, 1.7, 0.7), '#8a6a52');
+  chimney.position.set(1.5, 4.2, 0.6); g.add(chimney);
+  const win = fm(boxFold(0.9, 0.9, 0.12), '#ffe9a8', { emissive: 0xffc060, emissiveIntensity: 0.8 });
+  win.position.set(-1.4, 1.9, 2.22); g.add(win);
+  return g; // 5 mesh
+}
+
+// 街道路灯：细铁柱 + 横臂 + 暖光棱窗 + 锥顶帽（4 mesh）
+export function foldLamp() {
+  const g = group();
+  const post = fm(taperedBox(0.36, 0.36, 0.26, 0.26, 4.2), '#3f3428');
+  g.add(post);
+  const arm = fm(boxFold(1.4, 0.2, 0.2), '#3f3428');
+  arm.position.set(0.62, 4.15, 0); g.add(arm);
+  const lantern = fm(boxFold(0.9, 1.1, 0.9), '#ffe9a8', { emissive: 0xffb85c, emissiveIntensity: 0.95 });
+  lantern.position.set(1.25, 3.7, 0); g.add(lantern);
+  const cap = fm(pyramidFold(1.15, 1.15, 0.5), '#5a4030');
+  cap.position.set(1.25, 4.28, 0); g.add(cap);
+  return g; // 4 mesh
+}
+
+// 驼峰拱桥：三段折板桥面 + 下方 V 形拱肋 + 两侧矮栏，沿本地 Z 跨水（7 mesh）
+export function foldArchBridge() {
+  const g = group();
+  const stone = '#b3a78f', stone2 = '#a89c85';
+  const deckGeo = boxFold(5.6, 0.45, 6.6);
+  const crown = fm(deckGeo, stone);
+  crown.position.set(0, 2.2, 0); g.add(crown);
+  for (const s of [-1, 1]) {
+    const ramp = fm(deckGeo, stone);
+    ramp.rotation.x = s * 0.3;
+    ramp.position.set(0, 1.4, s * 5.7); g.add(ramp);
+  }
+  const ribGeo = boxFold(0.55, 0.4, 8.2);
+  for (const s of [-1, 1]) {
+    const rib = fm(ribGeo, stone2);
+    rib.rotation.x = -s * 0.52;
+    rib.position.set(0, 0.6, s * 2.1); g.add(rib);
+  }
+  const railGeo = boxFold(0.3, 0.7, 6.6);
+  for (const sx of [-1, 1]) {
+    const rail = fm(railGeo, stone2);
+    rail.position.set(sx * 2.7, 2.75, 0); g.add(rail);
+  }
+  return g; // 7 mesh
+}
+
+// 平石桥：整块板桥 + 两桥墩 + 两侧栏，沿本地 Z 跨水（5 mesh）
+export function foldStoneBridge() {
+  const g = group();
+  const stone = '#b3a78f', stone2 = '#a89c85';
+  const deck = fm(boxFold(5.4, 0.55, 16), stone);
+  deck.position.y = 1.7; g.add(deck);
+  const pierGeo = taperedBox(1.2, 1.4, 1.0, 1.2, 1.7);
+  for (const s of [-1, 1]) {
+    const pier = fm(pierGeo, stone2);
+    pier.position.set(0, 0.85, s * 4.6); g.add(pier);
+    const rail = fm(boxFold(0.3, 0.8, 16), stone2);
+    rail.position.set(s * 2.6, 2.35, 0); g.add(rail);
+  }
+  return g; // 5 mesh
+}
+
 // ---------------- 折纸人偶（盒/棱柱躯干 + 棱柱四肢 + 头，四肢缓摆） ----------------
 export function foldPuppet(conf = {}) {
   const robe = conf.robe || '#7d8453';
@@ -395,4 +467,6 @@ export const FOLD_SAMPLERS = [
   ['puppet', () => foldPuppet({ robe: '#7d8453', robe2: '#66703f', skin: '#e8c39a', hair: '#7a5230', phase: 0 })],
   ['puppet-hat', () => foldPuppet({ robe: '#6b7a96', robe2: '#566478', skin: '#e8c39a', hat: '#5a4030', phase: 1.4 })],
   ['castle', foldCastle],
+  ['cottage', foldCottage], ['lamp', foldLamp],
+  ['archbridge', foldArchBridge], ['stonebridge', foldStoneBridge],
 ];

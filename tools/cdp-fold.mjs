@@ -51,7 +51,7 @@ try {
   await session.wait(600);
 
   const r = await session.eval(PROBE);
-  ok(r.first.count === 13, `样件 13 件全部建出（实际 ${r.first.count}）`);
+  ok(r.first.count === 17, `样件 17 件全部建出（实际 ${r.first.count}）`);
   ok(r.pieces.every(p => p.meshes >= 3 && p.meshes <= 7),
     '每件 mesh 数在 3-7：' + r.pieces.map(p => `${p.name}=${p.meshes}`).join(' '));
   ok(r.pieces.every(p => p.badMat === 0), '所有材质均为 MeshToonMaterial');
