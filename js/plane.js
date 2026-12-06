@@ -1,6 +1,8 @@
-// 复古双翼纸飞机：红机身奶油机翼 + 街机飞行物理
+// 复古双翼纸飞机：按真实双翼机构造重建（分段折叠机身、错开双翼、N 型翼间支柱、尾橇起落架）
+// 街机飞行物理/接口/包线不变；螺旋桨绕 Z 轴旋转，飞行员为迷你 3D 折纸人
 import * as THREE from '../vendor/three.module.js';
-import { GRADIENT_MAP, toon, printTexture, makeCanvas } from './paper.js';
+import { toon, printTexture } from './paper.js';
+import { taperedBox, pyramidFold, boxFold, cylFold } from './folds.js';
 import { heightAt } from './terrain.js';
 import { clamp, wrap } from './rng.js';
 
@@ -25,72 +27,98 @@ function wingTexture() {
 export function buildPlane() {
   const group = new THREE.Group();
   const red = toon('#b03a2a'), redDark = toon('#7d2a1e'), cream = toon('#f0e2c2');
-  const dark = toon('#4a3526'), skin = toon('#e8c39a');
+  const dark = toon('#4a3526'), skin = toon('#e8c39a'), goggleMat = toon('#d8e2ea');
+  const add = (m, x, y, z) => { m.position.set(x, y, z); group.add(m); return m; };
+  const M = (geo, mat) => new THREE.Mesh(geo, mat);
+  // 沿 z 轴取向的折叠棱柱（taperedBox 原为 y 轴）：forward=true 向 -Z 延伸，否则向 +Z
+  // 截面从 rear（wR×dR）收分到 front（wF×dF），长 len
+  const zPrism = (wR, dR, wF, dF, len, mat, z, y, forward) => {
+    const m = M(taperedBox(wR, dR, wF, dF, len), mat);
+    m.rotation.x = forward ? -Math.PI / 2 : Math.PI / 2;
+    return add(m, 0, y, z);
+  };
 
-  // 机身（折叠纸盒感：分段薄卡）
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.5, 5.2), red);
-  body.position.y = 0.6;
-  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.95, 1.4, 10), red);
-  nose.rotation.x = Math.PI / 2; nose.position.set(0, 0.6, -3.1);
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 1.6), red);
-  tail.position.set(0, 0.55, 2.9);
-  group.add(body, nose, tail);
+  // ---------------- 机身：三段沿 z 搭接的折叠棱柱（主舱 + 机头整流罩 + 尾锥） ----------------
+  zPrism(1.55, 1.35, 1.7, 1.5, 3.0, red, -1.9, 0.6, false);    // 主舱 -1.9 → +1.1
+  zPrism(1.55, 1.35, 0.85, 0.75, 1.5, red, -1.9, 0.6, true);   // 机头整流罩 -1.9 → -3.4
+  zPrism(1.55, 1.35, 0.55, 0.5, 2.0, red, 1.1, 0.6, false);    // 尾锥 +1.1 → +3.1
+  // 机头 spinner 小锥（+Y 锥转 -PI/2 → 尖朝前方 -Z）
+  const spinner = M(pyramidFold(0.9, 0.9, 0.95), redDark);
+  spinner.rotation.x = -Math.PI / 2;
+  add(spinner, 0, 0.6, -3.4);
 
-  // 机翼（印刷肋条 + 圆徽）
+  // ---------------- 双翼：等翼展 9.2，上翼前置错开（stagger） ----------------
   const wingMat = toon('#ffffff', { map: wingTexture() });
   const wingGeo = new THREE.BoxGeometry(9.2, 0.12, 2.1);
-  const upper = new THREE.Mesh(wingGeo, wingMat); upper.position.set(0, 2.0, -0.3);
-  const lower = new THREE.Mesh(wingGeo, wingMat); lower.position.set(0, 0.55, -0.3);
-  group.add(upper, lower);
+  const upper = M(wingGeo, wingMat); add(upper, 0, 2.15, -0.5);
+  const lower = M(wingGeo, wingMat); add(lower, 0, 0.55, -0.15);
 
-  // 翼间支柱
-  const strutGeo = new THREE.BoxGeometry(0.12, 1.6, 0.12);
-  for (const sx of [-3.6, 3.6]) for (const sz of [-0.9, 0.5]) {
-    const st = new THREE.Mesh(strutGeo, dark);
-    st.position.set(sx, 1.25, sz);
-    group.add(st);
+  // ---------------- N 型翼间支柱：每侧两个翼间格（3 立柱 + 2 斜拉），加 2 根 cabane ----------------
+  const strutGeo = new THREE.BoxGeometry(0.12, 1.72, 0.12);
+  const diagGeo = new THREE.BoxGeometry(0.1, 1.85, 0.1);
+  const yMid = (2.15 + 0.55) / 2;
+  for (const side of [-1, 1]) {
+    for (const sx of [2.8, 4.4]) {
+      for (const sz of [-0.75, 0.35]) {
+        add(M(strutGeo, dark), side * sx, yMid, sz);
+      }
+      const diag = M(diagGeo, dark);
+      diag.rotation.x = 0.55; // N 字斜撑，在 z-y 竖直面内
+      add(diag, side * sx, yMid, -0.2);
+    }
   }
+  for (const sx of [-0.55, 0.55]) add(M(strutGeo, dark), sx, 1.45, -0.4); // cabane 支柱
 
-  // 尾翼
-  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.5, 1.3), red);
-  fin.position.set(0, 1.5, 3.3);
-  const stab = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.1, 1.1), cream);
-  stab.position.set(0, 0.95, 3.4);
-  group.add(fin, stab);
+  // ---------------- 尾翼：楔形垂尾坐于尾锥之上 + 水平安定面 ----------------
+  add(M(taperedBox(0.12, 1.1, 0.1, 0.25, 1.3), red), 0, 0.8, 2.7);
+  add(M(new THREE.BoxGeometry(3.4, 0.1, 1.1), cream), 0, 0.95, 3.3);
 
-  // 螺旋桨
+  // ---------------- 螺旋桨（双桨叶 + 轮毂），绕 Z 轴转 ----------------
   const prop = new THREE.Group();
   for (let i = 0; i < 2; i++) {
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.08), cream);
+    const blade = M(boxFold(0.28, 2.6, 0.08), cream);
     blade.rotation.z = (i * Math.PI) / 2;
     prop.add(blade);
   }
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.3, 8), redDark);
+  const hub = M(cylFold(0.22, 0.22, 0.3, 8), redDark);
   hub.rotation.x = Math.PI / 2;
   prop.add(hub);
-  prop.position.set(0, 0.6, -3.95);
+  prop.position.set(0, 0.6, -4.45);
   group.add(prop);
 
-  // 飞行员：飞行帽 + 风镜小纸人
-  const head = new THREE.Mesh(new THREE.CircleGeometry(0.42, 12), skin);
-  head.position.set(0, 1.55, -1.2);
-  const cap = new THREE.Mesh(new THREE.CircleGeometry(0.45, 12, 0, Math.PI), dark);
-  cap.position.set(0, 1.62, -1.21);
-  const gog = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.06), toon('#d8e2ea'));
-  gog.position.set(0, 1.58, -1.55);
-  group.add(head, cap, gog);
+  // ---------------- 迷你 3D 折纸飞行员（替换原 CircleGeometry 贴片） ----------------
+  const pilot = new THREE.Group();
+  const pTorso = M(taperedBox(0.7, 0.55, 0.55, 0.45, 0.9), redDark);
+  pTorso.position.y = 0.45;
+  const pHead = M(boxFold(0.5, 0.5, 0.5), skin);
+  pHead.position.y = 1.12;
+  const pCap = M(pyramidFold(0.62, 0.62, 0.45), dark);
+  pCap.position.y = 1.36;
+  const pGog = M(boxFold(0.36, 0.13, 0.05), goggleMat);
+  pGog.position.set(0, 1.14, -0.26);
+  pilot.add(pTorso, pHead, pCap, pGog);
+  pilot.position.set(0, 0.9, -2.15); // 坐在机头整流罩之上、上翼后缘之后
+  group.add(pilot);
 
-  // 轮组
-  const wheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.25, 12);
+  // ---------------- 起落架：两轮 + 横轴 + 支柱 + 尾橇 ----------------
+  const wheelGeo = cylFold(0.55, 0.55, 0.25, 12);
+  const hubGeo = cylFold(0.22, 0.22, 0.28, 8);
   for (const sx of [-1.1, 1.1]) {
-    const w = new THREE.Mesh(wheelGeo, dark);
+    const w = M(wheelGeo, dark);
     w.rotation.z = Math.PI / 2;
-    w.position.set(sx, -0.35, -0.6);
-    const hubc = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.28, 8), red);
-    hubc.rotation.z = Math.PI / 2;
-    hubc.position.copy(w.position);
-    group.add(w, hubc);
+    add(w, sx, -0.35, -0.6);
+    const hc = M(hubGeo, red);
+    hc.rotation.z = Math.PI / 2;
+    add(hc, sx, -0.35, -0.6);
+    const leg = M(new THREE.BoxGeometry(0.12, 1.0, 0.12), dark);
+    leg.rotation.x = 0.25;
+    add(leg, sx * 0.72, 0.15, -0.45);
   }
+  add(M(new THREE.BoxGeometry(2.4, 0.1, 0.1), dark), 0, -0.35, -0.6); // 轮轴
+  const skid = M(new THREE.BoxGeometry(0.12, 0.12, 0.9), dark);
+  skid.rotation.x = 0.5;
+  add(skid, 0, 0.2, 3.25);
+
   group.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
 
   const state = {
@@ -156,7 +184,7 @@ export function buildPlane() {
       s.pos.z = wrap(s.pos.z);
 
       s.propSpin += dt * (6 + s.speed * 0.35);
-      prop.rotation.y = s.propSpin;
+      prop.rotation.z = s.propSpin;
       applyTransform();
     },
     applyTransform,
