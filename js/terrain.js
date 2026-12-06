@@ -103,7 +103,8 @@ export { SEA_FLOOR, PERIOD };
 
 // ---------------- 地形网格（静态烘焙一次，零每帧成本） ----------------
 export function buildTerrain(scene, tex) {
-  const SIZE = 2048, SEG = 128;
+  // 96 段（格距 ~21）：缓丘最短波长 640，仍有 30 采样/波长；比 128 段省一半三角
+  const SIZE = 2048, SEG = 96;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2); // 之后 position 为 (x, 0, z)，UV 保持原样 → flipY=false 印刷不变
   const pos = geo.attributes.position;

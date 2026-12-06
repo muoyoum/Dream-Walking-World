@@ -50,12 +50,21 @@ const PROBE = `(() => {
   }
   const vertYs = [];
   for (let i = 0; i < pos.count; i++) vertYs.push(pos.getY(i));
+  // 海面：实例数有界、浪随时间变化且接缝周期恒等
+  const w = window.__papercraft.water;
+  const wo = w.waveOffset;
+  const waveMove = Math.abs(wo(400, -300, 1.0) - wo(400, -300, 4.0));
+  const waveSeam = Math.abs(wo(-960, 233, 2.5) - wo(960, 233, 2.5));
+  const wavePeriod = Math.abs(wo(120, 70, 2.5) - wo(120 + 1920, 70 - 1920, 2.5));
   return {
     seamX, seamZ, periodic, centerFlat,
     lo, hi, nan, samples,
     vertices: pos.count, badNormal,
     meshMinY: Math.min(...vertYs), meshMaxY: Math.max(...vertYs),
     triangles: terrain.geometry.index ? terrain.geometry.index.count / 3 : pos.count / 3,
+    foamSpots: w.spots, foamCap: w.foam.instanceMatrix.count,
+    waveMove, waveSeam, wavePeriod,
+    seaName: w.sea.name, seaSeg: w.sea.geometry.parameters.widthSegments,
   };
 })()`;
 
@@ -73,19 +82,33 @@ try {
   ok(r.centerFlat.every(m => m < 1e-9), `五区中心 r<55 完全压平（最大 |h|=${Math.max(...r.centerFlat).toExponential(2)}）`);
   ok(r.nan === 0, `全域 ${r.samples} 采样无 NaN（实际 ${r.nan}）`);
   ok(r.lo >= -1.3 && r.hi <= 6, `高度范围落在 [-1.3, 6]（实际 [${r.lo.toFixed(3)}, ${r.hi.toFixed(3)}]）`);
-  ok(r.vertices === 129 * 129, `地形顶点数 = 129²=16641（实际 ${r.vertices}）`);
-  ok(r.triangles === 32768, `地形三角形 = 32768（实际 ${r.triangles}）`);
+  ok(r.vertices === 97 * 97, `地形顶点数 = 97²=9409（实际 ${r.vertices}）`);
+  ok(r.triangles === 18432, `地形三角形 = 18432（实际 ${r.triangles}）`);
   ok(r.badNormal === 0, `法线全部有限（异常 ${r.badNormal}）`);
   ok(Math.abs(r.meshMinY - r.lo) < 0.05 && Math.abs(r.meshMaxY - r.hi) < 0.05,
     `网格烘焙高度与 heightAt 一致（mesh [${r.meshMinY.toFixed(2)}, ${r.meshMaxY.toFixed(2)}]）`);
 
-  await session.gotoRegion?.();
+  // 海面 / 泡沫
+  ok(r.seaName === 'water' && r.seaSeg === 48, `动画海存在且为 48 段（seg=${r.seaSeg}）`);
+  ok(r.foamSpots > 0 && r.foamCap <= 360, `泡沫实例有界 1..360（实际 ${r.foamSpots}/${r.foamCap}）`);
+  ok(r.waveMove > 0.05, `浪高随时间变化（Δ=${r.waveMove.toFixed(3)}）`);
+  ok(r.waveSeam < 1e-9 && r.wavePeriod < 1e-9,
+    `浪公式接缝/周期恒等（seam=${r.waveSeam.toExponential(1)}, period=${r.wavePeriod.toExponential(1)}）`);
+
   await session.eval("window.__papercraft.holdFly(); window.__papercraft.gotoRegion('human')");
   await session.wait(1200);
   await session.shot('terrain-01-human');
   await session.eval("window.__papercraft.goto(700, -200, 40)");
   await session.wait(1200);
   await session.shot('terrain-02-coast');
+  // 两个时刻的海面截图（浪相位不同，肉眼对照波纹位置）
+  await session.eval("window.__papercraft.goto(-820, -120, 26)");
+  await session.wait(1000);
+  await session.eval("window.__papercraft.water.paused = true; window.__papercraft.water.setTime(1.0)");
+  await session.shot('terrain-03-sea-t1');
+  await session.eval("window.__papercraft.water.setTime(9.0)");
+  await session.shot('terrain-04-sea-t2');
+  await session.eval("window.__papercraft.water.paused = false");
   console.log('range:', JSON.stringify({ lo: +r.lo.toFixed(3), hi: +r.hi.toFixed(3) }));
   session.close();
 } catch (e) {

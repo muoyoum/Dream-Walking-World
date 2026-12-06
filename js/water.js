@@ -1,0 +1,141 @@
+// 动画纸海：GPU 正弦浪（整数波矢，环形接缝无缝）+ 海岸泡沫 InstancedMesh
+// 浪公式 CPU/GPU 同源：泡沫起伏与水面一致；零 CPU 顶点回传，每帧只更新 1 个 uniform
+import * as THREE from '../vendor/three.module.js';
+import { GRADIENT_MAP, makeCanvas } from './paper.js';
+import { SEA_HEX, landMaskAt } from './ground.js';
+import { mulberry32 } from './rng.js';
+
+// 海面印刷：哑光同底 + 稀疏柔白短浪痕，随贴图偏移缓慢滚动
+function seaTexture() {
+  const S = 512;
+  const [c, ctx] = makeCanvas(S, S);
+  ctx.fillStyle = SEA_HEX;
+  ctx.fillRect(0, 0, S, S);
+  const rng = mulberry32(31017);
+  ctx.strokeStyle = 'rgba(240,248,246,0.20)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 130; i++) {
+    const x = rng() * S, y = rng() * S, len = 10 + rng() * 30;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + len / 2, y - 4, x + len, y);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+const PERIOD = 1920;
+const TWO_PI = Math.PI * 2;
+const SEA_BASE_Y = -0.72;
+
+// 两组整数波矢：周期 1920 无缝，振幅合计 0.24（波谷 -0.96 仍在外海纸 -1.3 之上）
+const WAVES = [
+  { kx: 2, kz: 1, amp: 0.14, speed: 0.9, ph: 0.6 },
+  { kx: 1, kz: 3, amp: 0.10, speed: 1.35, ph: 2.4 },
+];
+export function waveOffset(x, z, t) {
+  let y = 0;
+  for (const w of WAVES) {
+    y += w.amp * Math.sin(TWO_PI * (w.kx * x + w.kz * z) / PERIOD + w.ph + w.speed * t);
+  }
+  return y;
+}
+
+export function buildWater(scene) {
+  // ---------------- 主海（1 draw，GPU 顶点浪） ----------------
+  const uniforms = { uTime: { value: 0 } };
+  const seaTex = seaTexture();
+  const mat = new THREE.MeshToonMaterial({
+    color: 0xffffff, gradientMap: GRADIENT_MAP, map: seaTex,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = uniforms.uTime;
+    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       float seaY = ${WAVES.map(w =>
+        `${w.amp.toFixed(3)} * sin(${TWO_PI.toFixed(5)} * (${w.kx}.0 * position.x + ${w.kz}.0 * position.z) / ${PERIOD}.0 + ${w.ph.toFixed(3)} + ${w.speed.toFixed(3)} * uTime)`
+      ).join(' + ')};
+       transformed.y += seaY;`
+    );
+  };
+  // 48 段（格距 ~43）：浪最短波长 640，仍有 15 采样/波长，GPU 正弦平滑
+  const geo = new THREE.PlaneGeometry(2048, 2048, 48, 48);
+  geo.rotateX(-Math.PI / 2);
+  const sea = new THREE.Mesh(geo, mat);
+  sea.position.y = SEA_BASE_Y;
+  sea.name = 'water';
+  scene.add(sea);
+
+  // ---------------- 海岸泡沫（单 InstancedMesh，≤360，只在岸线 mask 带内） ----------------
+  const MAX_FOAM = 360;
+  const foamGeo = new THREE.ConeGeometry(1, 1, 5);
+  // 专用材质（不走 toon 缓存）：软泡沫不写深度，避免在岸坡上凿出硬边
+  const foamMat = new THREE.MeshToonMaterial({ color: 0xf4f0e6, gradientMap: GRADIENT_MAP });
+  foamMat.depthWrite = false;
+  const foam = new THREE.InstancedMesh(foamGeo, foamMat, MAX_FOAM);
+  foam.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  foam.renderOrder = 2;
+  const rng = mulberry32(77123);
+  const spots = [];
+  const CELL = 38;
+  for (let gx = -960; gx < 960 && spots.length < MAX_FOAM; gx += CELL) {
+    for (let gz = -960; gz < 960 && spots.length < MAX_FOAM; gz += CELL) {
+      const x = gx + (rng() - 0.5) * CELL * 0.8;
+      const z = gz + (rng() - 0.5) * CELL * 0.8;
+      const m = landMaskAt(x, z, 22);
+      if (m > 0.05 && m < 0.55) {
+        spots.push({
+          x, z,
+          sx: 1.4 + rng() * 1.6, sz: 0.8 + rng() * 1.0,
+          rot: rng() * TWO_PI, phase: rng() * TWO_PI,
+        });
+      }
+    }
+  }
+  foam.count = spots.length;
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const scl = new THREE.Vector3(), pos = new THREE.Vector3();
+  const HIDE = new THREE.Vector3(0, -50, 0);
+  for (let i = 0; i < MAX_FOAM; i++) {
+    m4.compose(HIDE, q, new THREE.Vector3(0.001, 0.001, 0.001));
+    foam.setMatrixAt(i, m4);
+  }
+
+  function update(t) {
+    if (api.paused) return;
+    uniforms.uTime.value = t;
+    // 浪痕贴图缓慢漂移（整数重复，接缝无跳变）
+    seaTex.offset.x = (t * 0.006) % 1;
+    seaTex.offset.y = (t * 0.0035) % 1;
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
+      const bob = waveOffset(s.x, s.z, t);
+      e.set(0, s.rot, 0);
+      q.setFromEuler(e);
+      // 浪尖抬高、浪谷压平：缩放随相位呼吸
+      const breathe = 0.75 + 0.35 * Math.sin(t * 1.1 + s.phase);
+      scl.set(s.sx, 0.32 * breathe, s.sz);
+      pos.set(s.x, SEA_BASE_Y + bob + 0.12, s.z);
+      m4.compose(pos, q, scl);
+      foam.setMatrixAt(i, m4);
+    }
+    foam.instanceMatrix.needsUpdate = true;
+  }
+  scene.add(foam);
+
+  const api = {
+    sea, foam, spots: spots.length,
+    paused: false,
+    update, waveOffset,
+    setTime(t) { uniforms.uTime.value = t; update(t); },
+  };
+  return api;
+}
