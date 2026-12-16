@@ -1,2 +1,5 @@
 .chrome-cache/
 .chrome-profile/
+.ark-cache/
+.claude/settings.local.json
+frames/
