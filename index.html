@@ -37,6 +37,9 @@
   #toast.show{opacity:1}
   #help{position:fixed;bottom:14px;left:14px;z-index:10;font-size:12px;line-height:1.8;
     max-width:300px;pointer-events:none}
+  #volume-panel{position:fixed;bottom:86px;left:14px;z-index:10;display:flex;align-items:center;
+    gap:8px;font-size:12px;letter-spacing:2px;padding:8px 14px;pointer-events:auto}
+  #volume-panel input{width:110px;accent-color:#b5532c;cursor:pointer}
   #help kbd{background:#fff4dd;border:1px solid #8a6a45;border-bottom-width:2px;
     border-radius:4px;padding:1px 6px;font-family:inherit;font-size:11px}
   #speedo{position:fixed;bottom:14px;right:14px;z-index:10;font-size:12px;text-align:right;
@@ -85,9 +88,13 @@
 </div>
 <div class="paper-panel" id="toast"></div>
 
+<div class="paper-panel" id="volume-panel">
+  音量 <input id="vol" type="range" min="0" max="100" value="60">
+</div>
+
 <div class="paper-panel" id="help">
   <kbd>W</kbd>/<kbd>S</kbd> 俯仰　<kbd>A</kbd>/<kbd>D</kbd> 滚转　<kbd>Q</kbd>/<kbd>E</kbd> 方向舵<br>
-  <kbd>Shift</kbd> 加力　<kbd>Space</kbd>/<kbd>Ctrl</kbd> 油门　<kbd>R</kbd> 归位　<kbd>M</kbd> 音乐
+  <kbd>Shift</kbd> 加力　<kbd>Space</kbd>/<kbd>Ctrl</kbd> 油门　<kbd>R</kbd> 归位　<kbd>M</kbd> 静音
 </div>
 
 <div class="paper-panel" id="speedo">

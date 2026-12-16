@@ -107,6 +107,9 @@ function ridgeAt(x, z) {
   return h;
 }
 
+// 近岸干地下限：高于最大浪峰（SEA_BASE_Y -0.72 + 浪幅 0.24 = -0.48），保证浪不漫岸
+const BEACH_Y = -0.35;
+
 // ---------------- 主高度函数 ----------------
 export function heightAt(x, z) {
   const mask = landMaskAt(x, z);
@@ -118,7 +121,11 @@ export function heightAt(x, z) {
   hill *= 1 - flattenAt(x, z);
   // 海岸羽化只允许向海床下沉，负丘不得把岸坡拉到海床之下
   const land = Math.max(SEA_FLOOR, hill + ridgeAt(x, z));
-  return mask * land + (1 - mask) * SEA_FLOOR;
+  // 岸线重塑：印刷岸线对应 mask≈0.5，此处必须已是干地（≥BEACH_Y 高于浪峰）；
+  // mask .1→海床、.5→全干的 smoothstep 坡道把水线推到印刷岸线之外，海水漫不上大陆与岛屿
+  const dry = Math.max(land, BEACH_Y);
+  const s = smoothstep01((mask - 0.1) / 0.4);
+  return SEA_FLOOR + s * (dry - SEA_FLOOR);
 }
 
 export { SEA_FLOOR, PERIOD };

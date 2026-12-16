@@ -90,20 +90,10 @@ addEventListener('mousemove', e => {
 // ---------------- HUD ----------------
 const $ = id => document.getElementById(id);
 let bannerTimer = 0;
-function banner(name, desc) {
-  $('rb-name').textContent = name;
-  $('rb-desc').textContent = desc;
-  const el = $('region-banner');
-  el.classList.add('show');
-  bannerTimer = 3.2;
-}
+// 航行中不再弹居中提示：区域横幅/通知 toast 全部静默，反馈保留在左上角计数器与音效
+function banner() {}
 let toastTimer = 0;
-function toast(msg) {
-  const el = $('toast');
-  el.textContent = msg;
-  el.classList.add('show');
-  toastTimer = 2.2;
-}
+function toast() {}
 function updateCounters() {
   $('c-region').textContent = interact.state.discovered.size;
   $('c-ring').textContent = interact.state.ringsPassed;
@@ -151,11 +141,16 @@ function drawMinimap() {
   const p = plane.state.pos;
   mctx.save();
   mctx.translate(toMap(p.x), toMap(p.z));
-  mctx.rotate(plane.state.yaw + Math.PI); // 与模型渲染补偿一致，箭头指向真实运动方向
+  // 画布 y 轴朝下（与 3D 手性相反）：航向前向 (sin yaw, cos yaw) 映射到画布的旋转角是 π−yaw，
+  // 不能照搬模型的 yaw+π（那只在纯南北向恰好正确，东西向会左右反向）
+  mctx.rotate(Math.PI - plane.state.yaw);
   mctx.fillStyle = '#b03a2a';
   mctx.beginPath(); mctx.moveTo(0, -5); mctx.lineTo(3.6, 4.5); mctx.lineTo(-3.6, 4.5); mctx.closePath(); mctx.fill();
   mctx.restore();
 }
+
+// 音量滑杆：0-100 映射到 BGM/音效总线，调高自动解除静音
+$('vol').addEventListener('input', (e) => audio.setVolume(e.target.value / 100));
 
 // ---------------- 相机 ----------------
 const camTarget = new THREE.Vector3();
@@ -189,7 +184,6 @@ function frame(now) {
   world.mgr.update(p.x, p.z, dt, simT, simT, plane.state.yaw);
   water.update(simT);
   ribbons.update(simT);
-  world.updateDragons(simT, dt);
   const reg = fx.update(dt, simT, p.x, p.y, p.z, world.emitters);
   rig.setRegionFog(reg);
   interact.update(dt, simT, p);

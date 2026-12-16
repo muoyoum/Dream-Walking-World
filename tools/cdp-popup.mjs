@@ -45,7 +45,7 @@ const DYN_PICK = `(() => {
   const mgr = pc.mgr;
   const cand = mgr.items
     .map((it, i) => ({ it, i, f: it.z - 0, s: it.x - 0 }))
-    .filter(q => q.f >= 140 && q.f <= 190 && Math.abs(q.s) < 40)
+    .filter(q => q.f >= 130 && q.f <= 200 && Math.abs(q.s) < 60)
     .sort((a, b) => a.f - b.f)[0];
   if (!cand) return null;
   return { idx: cand.i, f: cand.f, s: cand.s, p0: cand.it.hinge.p, target0: cand.it.hinge.target };
@@ -77,7 +77,8 @@ try {
   // ---- 静态时序核算（原点 yaw=0，覆盖全域件位） ----
   const stat = await session.eval(STATIC_PROBE);
   console.log('wake static:', JSON.stringify(stat));
-  ok(stat.inWake > 200, `尾流覆盖件数充足（实际 ${stat.inWake}/${stat.total}）`);
+  // 3D 化后每件铰链合并多张旧卡，总件数 1446→1349，尾流内密度等比下降；门限随整合后人口重标定
+  ok(stat.inWake > 180, `尾流覆盖件数充足（实际 ${stat.inWake}/${stat.total}）`);
   ok(stat.minEntryCore >= 1.3,
     `核心走廊 |s|<80 最短触发时间 ≥1.3s（实际 ${stat.minEntryCore.toFixed(2)}s，弹簧+错峰需 ~1.22s）`);
   console.log(`椭圆侧缘最短触发 ${stat.minEntryAll.toFixed(2)}s（侧缘 105 单位在镜头视野外，仅报告不设门）`);
@@ -86,6 +87,9 @@ try {
   await session.eval("window.__papercraft.holdFly(); window.__papercraft.goto(-700, 700, 26)");
   await session.wait(2000);
   const pick = await session.eval(DYN_PICK);
+  if (!pick) {
+    ok(false, '前方 130-200 单位窗口内找到测试样件（RNG 漂移后窗口落空，需加宽 DYN_PICK）');
+  } else {
   ok(pick && pick.p0 < 0.05 && pick.target0 === 0,
     `前方 ${pick ? pick.f.toFixed(0) : '?'} 单位的样件初始平躺（p=${pick ? pick.p0.toFixed(3) : 'null'}）`);
   await session.wait(1500);
@@ -104,6 +108,7 @@ try {
   ok(chk.behindOpen === 0, `身后 120 单位内无打开件（实际 ${chk.behindOpen}）`);
   ok(chk.violations === 0, `所有打开件都在折回门内（越界 ${chk.violations}）`);
   ok(chk.frontOpen / chk.openTotal >= 0.7, `打开件以前方为主（${chk.frontOpen}/${chk.openTotal}）`);
+  }
 
   const errs = session.consoleEvents.filter(e => e.method === 'Runtime.exceptionThrown');
   ok(errs.length === 0, `控制台无未捕获异常（实际 ${errs.length}）`);

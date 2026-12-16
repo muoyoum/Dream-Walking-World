@@ -31,7 +31,7 @@ const PROBE = `(() => {
   // 再建一遍：几何缓存不得增长（分桶复用）
   pc.debugFolds();
   const geoAfterRebuild = pc.foldGeoCount();
-  const geoBounded = geoAfterRebuild === first.geoCount && geoAfterRebuild <= 80;
+  const geoBounded = geoAfterRebuild === first.geoCount && geoAfterRebuild <= 280;
   // 人偶动画：两组姿态应产生不同四肢转角，且不抛错
   const puppets = grp.children.filter(r => r.name.startsWith('fold-puppet'));
   const anim = puppets.map(r => {
@@ -51,13 +51,13 @@ try {
   await session.wait(600);
 
   const r = await session.eval(PROBE);
-  ok(r.first.count === 17, `样件 17 件全部建出（实际 ${r.first.count}）`);
+  ok(r.first.count === 90, `样件 90 件全部建出（实际 ${r.first.count}）`);
   ok(r.pieces.every(p => p.meshes >= 3 && p.meshes <= 7),
     '每件 mesh 数在 3-7：' + r.pieces.map(p => `${p.name}=${p.meshes}`).join(' '));
   ok(r.pieces.every(p => p.badMat === 0), '所有材质均为 MeshToonMaterial');
   ok(r.pieces.every(p => p.noShadow === 0), '所有 mesh 投射阴影');
   ok(r.pieces.every(p => p.nan === 0), '世界坐标无 NaN');
-  ok(r.geoBounded, `几何缓存有界且重建不增长（${r.first.geoCount} → ${r.geoAfterRebuild}，上限 80）`);
+  ok(r.geoBounded, `几何缓存有界且重建不增长（${r.first.geoCount} → ${r.geoAfterRebuild}，上限 280）`);
   ok(r.anim.length === 2 && r.anim.every(a => a.moves && a.hasLimbs),
     '人偶四肢 pivot 齐全且 animate(t) 产生摆动：' + r.anim.map(a => `${a.name}:moves=${a.moves}`).join(' '));
 

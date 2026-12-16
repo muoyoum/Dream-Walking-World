@@ -95,7 +95,8 @@ export function buildWater(scene) {
       const x = gx + (rng() - 0.5) * CELL * 0.8;
       const z = gz + (rng() - 0.5) * CELL * 0.8;
       const m = landMaskAt(x, z, 22);
-      if (m > 0.05 && m < 0.55) {
+      // 岸线重塑后水线落在 mask≈0.33，泡沫只撒在湿侧（旧 .55 会贴上已抬高的干沙滩）
+      if (m > 0.05 && m < 0.4) {
         spots.push({
           x, z,
           sx: 1.4 + rng() * 1.6, sz: 0.8 + rng() * 1.0,

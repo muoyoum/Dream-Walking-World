@@ -13,7 +13,7 @@ export const REGION_DEFS = [
     center: [560, 0], r: 246, ground: '#8ea86a', fog: 0xd6e2bc, accent: '#d9b24a' },
   { id: 'demon', name: '恶魔焦土', desc: '火山环绕，骷髅遍地，游魂飘荡',
     center: [0, 560], r: 238, ground: '#5a3f63', fog: 0x8a7094, accent: '#ff6a1a' },
-  { id: 'dragon', name: '巨龙高地', desc: '雪峰连绵，兽人部落与翱翔的巨龙',
+  { id: 'dragon', name: '巨龙高地', desc: '雪峰连绵，兽人部落盘踞的苦寒高地',
     center: [0, -560], r: 246, ground: '#9a8f96', fog: 0xd8d2d6, accent: '#7a5c8a' },
 ];
 const byId = Object.fromEntries(REGION_DEFS.map(d => [d.id, d]));
@@ -173,10 +173,12 @@ function distToBezier(ctrl, x, z) {
   }
   return best;
 }
+export const distToElfRiver = (x, z) => distToBezier(RIVER_CTRL.pts, x, z);
 export const distToHumanRiver = (x, z) => distToBezier(HUMAN_RIVER_CTRL.pts, x, z);
 export const distToHumanSouthRiver = (x, z) => distToBezier(HUMAN_SOUTH_RIVER_CTRL.pts, x, z);
 export const distToDwarfRiver = (x, z) => distToBezier(DWARF_RIVER_CTRL.pts, x, z);
 export const distToDragonRiver = (x, z) => distToBezier(DRAGON_RIVER_CTRL.pts, x, z);
+export const distToLava = (x, z) => distToBezier(LAVA_CTRL.pts, x, z);
 
 // 贝塞尔河曲线采样：返回 t 处中心点与流向角 ang（atan2(tz,tx)），供桥梁垂直跨河定位
 export function bezierSample(ctrlPts, t) {

@@ -36,6 +36,10 @@ try {
   const P = 'window.__papercraft';
   const cases = [
     ['human-held', `${P}.holdFly(); ${P}.gotoRegion('human')`],
+    ['dwarf-held', `${P}.holdFly(); ${P}.gotoRegion('dwarf')`],
+    ['elf-held', `${P}.holdFly(); ${P}.gotoRegion('elf')`],
+    ['demon-held', `${P}.holdFly(); ${P}.gotoRegion('demon')`],
+    ['dragon-held', `${P}.holdFly(); ${P}.gotoRegion('dragon')`],
     ['human-fly', `${P}.resumeFly(); ${P}.gotoRegion('human')`],
     ['elf-fly', `${P}.resumeFly(); ${P}.gotoRegion('elf')`],
     ['demon-fly', `${P}.resumeFly(); ${P}.gotoRegion('demon')`],

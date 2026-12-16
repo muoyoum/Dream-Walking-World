@@ -60,9 +60,28 @@ try {
   const crestsLeft = await session.eval('window.__papercraft.interact.crests.filter(c => !c.got).length');
   ok(crestsLeft === 0, '全部 5 纹章标记 got 且隐藏');
 
-  // ---- 4. 程序化音频：点击启程后 AudioContext 应已启动 ----
+  // ---- 4. 音频：点击启程后系统启动，BGM 为循环 MP3、音量可调 ----
   const audioStarted = await session.eval('window.__papercraft.audio.started');
-  ok(audioStarted === true, 'AudioContext 已启动（程序化 BGM/音效就绪）');
+  ok(audioStarted === true, '音频系统已启动（BGM/音效就绪）');
+  const bgm = await session.eval(`(() => {
+    const a = window.__papercraft.audio;
+    const el = a.bgm;
+    const before = a.volume;
+    a.setVolume(0.3);
+    const afterSet = el ? +el.volume.toFixed(2) : null;
+    a.setVolume(before);
+    return {
+      src: el ? el.getAttribute('src') : null,
+      loop: el ? el.loop : null,
+      afterSet,
+      restored: el ? +el.volume.toFixed(2) : null,
+      muted: a.muted,
+    };
+  })()`);
+  ok(bgm.src && bgm.src.endsWith('bgm-night-flight.mp3'), `BGM 源为 MP3（${bgm.src}）`);
+  ok(bgm.loop === true, 'BGM 循环播放（loop=true）');
+  ok(bgm.afterSet === 0.3 && bgm.restored === 0.6, `音量可调且恢复（setVolume 后 ${bgm.afterSet}，恢复 ${bgm.restored}）`);
+  ok(bgm.muted === false, '初始非静音');
 
   const errors = session.consoleEvents.filter(m =>
     m.method === 'Runtime.exceptionThrown' ||
